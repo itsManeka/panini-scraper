@@ -5,6 +5,21 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [2.0.0] - 2026-11-30
+
+### Changed - **Breaking Changes**
+
+- **Node.js 22 or later is required**: `engines.node` is now `>=22.0.0` (it was `>=18.0.0`). Projects on Node 18 or 20 must upgrade Node before installing this version.
+
+### Changed
+
+- Development tooling moved to ESLint 9 with a flat configuration (`eslint.config.mjs`), and `@types/node` is now 22.x. These affect only contributors working on the repository, not consumers of the package.
+- Added the `npm run typecheck` script, which type-checks `src`, `tests` and `examples` without emitting files.
+
+### Security
+
+- Dependencies with high and critical vulnerabilities were updated. `npm audit --audit-level=high` reports no issues.
+
 ## [1.2.0] - 2025-10-30
 
 ### Added
