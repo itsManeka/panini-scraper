@@ -4,7 +4,7 @@ import tseslint from 'typescript-eslint';
 
 export default [
   {
-    ignores: ['dist/', 'coverage/', 'node_modules/', '**/*.js', 'src/server.ts'],
+    ignores: ['dist/', 'coverage/', 'node_modules/'],
   },
   js.configs.recommended,
   {

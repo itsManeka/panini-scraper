@@ -18,7 +18,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Security
 
-- Dependencies with high and critical vulnerabilities were updated. `npm audit --audit-level=high` reports no issues.
+- Dependencies with known vulnerabilities were updated (including `rimraf` 6 for the `clean` script). `npm audit` reports no issues.
 
 ## [1.2.0] - 2025-10-30
 
