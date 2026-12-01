@@ -38,6 +38,9 @@ jobs:
     - name: Run typecheck
       run: npm run typecheck
 
+    - name: Run script tests
+      run: npm run test:scripts
+
     - name: Run tests with coverage
       run: npm run test:coverage
 
