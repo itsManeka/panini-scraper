@@ -21,10 +21,10 @@ jobs:
 
     steps:
     - name: Checkout repository
-      uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
 
     - name: Use Node.js ${{ matrix.node-version }}
-      uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+      uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1  # v7.1.0
       with:
         node-version: ${{ matrix.node-version }}
         cache: 'npm'
@@ -55,7 +55,7 @@ jobs:
 
     - name: Upload coverage reports to Codecov
       if: matrix.node-version == '22.x'
-      uses: codecov/codecov-action@303a32d7a59b442fa8d48b6a1cc6825c09c847a5 # v7.1.1
+      uses: codecov/codecov-action@303a32d7a59b442fa8d48b6a1cc6825c09c847a5  # v7.1.1
       with:
         token: ${{ secrets.CODECOV_TOKEN }}
 
@@ -65,10 +65,10 @@ jobs:
 
     steps:
     - name: Checkout repository
-      uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
 
     - name: Use Node.js 22.x
-      uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+      uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1  # v7.1.0
       with:
         node-version: 22.x
         cache: 'npm'
@@ -96,10 +96,10 @@ jobs:
 
     steps:
     - name: Checkout repository
-      uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
 
     - name: Use Node.js 22.x
-      uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+      uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1  # v7.1.0
       with:
         node-version: 22.x
         cache: 'npm'
@@ -160,7 +160,7 @@ jobs:
         TAG: ${{ steps.package_version.outputs.version }}
         VERSION_NUMBER: ${{ steps.package_version.outputs.version_number }}
       run: |
-        cat > release-notes.md <<NOTES
+        cat > "$RUNNER_TEMP/release-notes.md" <<NOTES
         ## Changes
 
         This release includes the latest changes from the main branch.
@@ -174,8 +174,7 @@ jobs:
         npm install panini-scraper@${VERSION_NUMBER}
         \`\`\`
         NOTES
-        gh release create "$TAG" --title "Release $TAG" --notes-file release-notes.md --verify-tag
-        rm release-notes.md
+        gh release create "$TAG" --title "Release $TAG" --notes-file "$RUNNER_TEMP/release-notes.md" --verify-tag
 
     - name: Create GitHub Release Assets
       run: |
@@ -198,10 +197,10 @@ jobs:
 
     steps:
     - name: Checkout repository
-      uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
 
     - name: Use Node.js 22.x
-      uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+      uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1  # v7.1.0
       with:
         node-version: 22.x
         cache: 'npm'
