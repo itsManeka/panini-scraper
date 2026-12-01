@@ -21,10 +21,10 @@ jobs:
 
     steps:
     - name: Checkout repository
-      uses: actions/checkout@v4
+      uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
     - name: Use Node.js ${{ matrix.node-version }}
-      uses: actions/setup-node@v4
+      uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
       with:
         node-version: ${{ matrix.node-version }}
         cache: 'npm'
@@ -52,7 +52,7 @@ jobs:
 
     - name: Upload coverage reports to Codecov
       if: matrix.node-version == '22.x'
-      uses: codecov/codecov-action@v5
+      uses: codecov/codecov-action@303a32d7a59b442fa8d48b6a1cc6825c09c847a5 # v7.1.1
       with:
         token: ${{ secrets.CODECOV_TOKEN }}
 
@@ -62,10 +62,10 @@ jobs:
 
     steps:
     - name: Checkout repository
-      uses: actions/checkout@v4
+      uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
     - name: Use Node.js 22.x
-      uses: actions/setup-node@v4
+      uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
       with:
         node-version: 22.x
         cache: 'npm'
@@ -93,10 +93,10 @@ jobs:
 
     steps:
     - name: Checkout repository
-      uses: actions/checkout@v4
+      uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
     - name: Use Node.js 22.x
-      uses: actions/setup-node@v4
+      uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
       with:
         node-version: 22.x
         cache: 'npm'
@@ -152,28 +152,27 @@ jobs:
         NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
 
     - name: Create GitHub Release
-      id: create_release
-      uses: actions/create-release@v1
       env:
-        GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-      with:
-        tag_name: ${{ steps.package_version.outputs.version }}
-        release_name: Release ${{ steps.package_version.outputs.version }}
-        body: |
-          ## Changes
+        GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        TAG: ${{ steps.package_version.outputs.version }}
+        VERSION_NUMBER: ${{ steps.package_version.outputs.version_number }}
+      run: |
+        cat > release-notes.md <<NOTES
+        ## Changes
 
-          This release includes the latest changes from the main branch.
+        This release includes the latest changes from the main branch.
 
-          ## Package Information
-          - **Version**: ${{ steps.package_version.outputs.version_number }}
-          - **NPM Package**: Available at [npmjs.com](https://www.npmjs.com/package/panini-scraper)
+        ## Package Information
+        - **Version**: ${VERSION_NUMBER}
+        - **NPM Package**: Available at [npmjs.com](https://www.npmjs.com/package/panini-scraper)
 
-          ## Installation
-          ```bash
-          npm install panini-scraper@${{ steps.package_version.outputs.version_number }}
-          ```
-        draft: false
-        prerelease: false
+        ## Installation
+        \`\`\`bash
+        npm install panini-scraper@${VERSION_NUMBER}
+        \`\`\`
+        NOTES
+        gh release create "$TAG" --title "Release $TAG" --notes-file release-notes.md --verify-tag
+        rm release-notes.md
 
     - name: Create GitHub Release Assets
       run: |
@@ -185,24 +184,21 @@ jobs:
         echo "tarball_name=$TARBALL" >> $GITHUB_ENV
 
     - name: Upload Release Asset
-      uses: actions/upload-release-asset@v1
       env:
-        GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-      with:
-        upload_url: ${{ steps.create_release.outputs.upload_url }}
-        asset_path: ./${{ env.tarball_name }}
-        asset_name: ${{ env.tarball_name }}
-        asset_content_type: application/gzip
+        GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        TAG: ${{ steps.package_version.outputs.version }}
+        TARBALL: ${{ env.tarball_name }}
+      run: gh release upload "$TAG" "./$TARBALL"
 
   security-audit:
     runs-on: ubuntu-latest
 
     steps:
     - name: Checkout repository
-      uses: actions/checkout@v4
+      uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
     - name: Use Node.js 22.x
-      uses: actions/setup-node@v4
+      uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
       with:
         node-version: 22.x
         cache: 'npm'
