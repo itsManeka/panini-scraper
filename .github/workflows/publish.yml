@@ -117,9 +117,6 @@ jobs:
       # Sem scripts de ciclo de vida das dependencias num job com id-token: write
       run: npm ci --ignore-scripts
 
-    - name: Run tests one more time before publish
-      run: npm run test:ci
-
     - name: Build for production
       run: npm run build
 
@@ -133,9 +130,10 @@ jobs:
 
     - name: Check if version already published
       id: check_version
+      env:
+        VERSION: ${{ steps.package_version.outputs.version_number }}
       run: |
-        VERSION=${{ steps.package_version.outputs.version_number }}
-        if npm view panini-scraper@$VERSION version >/dev/null 2>&1; then
+        if npm view "panini-scraper@$VERSION" version >/dev/null 2>&1; then
           echo "Version $VERSION already exists on NPM"
           echo "should_publish=false" >> $GITHUB_OUTPUT
         else
@@ -145,21 +143,24 @@ jobs:
 
     - name: Publish to npm
       if: steps.check_version.outputs.should_publish == 'true'
-      run: npm publish --provenance --access public
+      # dist/ vem do passo Build; sem prepare/scripts de ciclo de vida com id-token: write
+      run: npm publish --provenance --access public --ignore-scripts
 
     - name: Create and push tag
       if: steps.check_version.outputs.should_publish == 'true'
+      env:
+        TAG: ${{ steps.package_version.outputs.version }}
       run: |
         git config --local user.email "action@github.com"
         git config --local user.name "GitHub Action"
 
         # Check if tag already exists
-        if git rev-parse "${{ steps.package_version.outputs.version }}" >/dev/null 2>&1; then
-          echo "Tag ${{ steps.package_version.outputs.version }} already exists, skipping tag creation"
+        if git rev-parse -q --verify "refs/tags/$TAG" >/dev/null; then
+          echo "Tag $TAG already exists, skipping tag creation"
         else
-          echo "Creating tag ${{ steps.package_version.outputs.version }}"
-          git tag ${{ steps.package_version.outputs.version }}
-          git push origin ${{ steps.package_version.outputs.version }}
+          echo "Creating tag $TAG"
+          git tag "$TAG"
+          git push origin "refs/tags/$TAG"
         fi
 
     - name: Create GitHub Release
@@ -193,7 +194,7 @@ jobs:
       if: steps.check_version.outputs.should_publish == 'true'
       run: |
         # Create a tarball of the package
-        npm pack
+        npm pack --ignore-scripts
         # The file is already named correctly: panini-scraper-VERSION.tgz
         TARBALL=$(ls panini-scraper-*.tgz)
         echo "Created package: $TARBALL"

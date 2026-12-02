@@ -128,3 +128,24 @@ test('C2425 publish job keeps needs, push-on-main if, exact npm, ignore-scripts,
   assert.match(publishLine, /--provenance/);
   assert.match(publishLine, /--access public/);
 });
+
+test('publish job runs no repo scripts with id-token: no test re-run, publish and pack with --ignore-scripts', () => {
+  const job = parseJobs(readWorkflow()).publish;
+  assert.doesNotMatch(job, /npm run test/, 'job publish nao deve rodar testes (o job test ja e exigido por needs)');
+  const lines = job.split('\n');
+  const publishLine = lines.find((l) => /npm publish\b/.test(l));
+  assert.match(publishLine, /--ignore-scripts/, 'npm publish sem --ignore-scripts');
+  const packLines = lines.filter((l) => /\bnpm pack\b/.test(l));
+  assert.ok(packLines.length > 0, 'npm pack ausente');
+  for (const l of packLines) assert.match(l, /--ignore-scripts/, 'npm pack sem --ignore-scripts');
+});
+
+test('publish job never interpolates step outputs inside run scripts', () => {
+  for (const step of parseSteps(parseJobs(readWorkflow()).publish)) {
+    const lines = step.body.split('\n');
+    const runIdx = lines.findIndex((l) => /^ {6}run:/.test(l));
+    if (runIdx < 0) continue;
+    const runBody = lines.slice(runIdx).join('\n');
+    assert.doesNotMatch(runBody, /\$\{\{/, `passo "${step.name}" interpola \${{ }} no run`);
+  }
+});
