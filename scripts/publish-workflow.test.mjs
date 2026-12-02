@@ -1,0 +1,130 @@
+import { test } from 'node:test';
+import assert from 'node:assert';
+import { readFileSync } from 'node:fs';
+import { dirname, join } from 'node:path';
+import { fileURLToPath } from 'node:url';
+
+const here = dirname(fileURLToPath(import.meta.url));
+const WORKFLOW = join(here, '..', '.github', 'workflows', 'publish.yml');
+
+/** Texto do workflow antes da secao `jobs:` (permissoes de nivel de workflow). */
+function topLevel(text) {
+  const lines = text.split(/\r?\n/);
+  const start = lines.indexOf('jobs:');
+  assert.ok(start >= 0, 'secao jobs: ausente');
+  return lines.slice(0, start).join('\n');
+}
+
+/** Divide `jobs:` em blocos por job (chave com 2 espacos de indentacao). */
+function parseJobs(text) {
+  const lines = text.split(/\r?\n/);
+  const start = lines.indexOf('jobs:');
+  assert.ok(start >= 0, 'secao jobs: ausente');
+  const blocks = {};
+  let current = null;
+  for (const line of lines.slice(start + 1)) {
+    if (/^\S/.test(line)) break;
+    const header = /^ {2}([A-Za-z0-9_-]+):\s*$/.exec(line);
+    if (header) {
+      current = header[1];
+      blocks[current] = [];
+      continue;
+    }
+    if (current) blocks[current].push(line);
+  }
+  return Object.fromEntries(Object.entries(blocks).map(([name, body]) => [name, body.join('\n')]));
+}
+
+/** Bloco `permissions:` de um job (4 espacos, filhos com 6). Vazio se o job nao declara. */
+function jobPermissions(job) {
+  const lines = job.split('\n');
+  const i = lines.findIndex((l) => /^ {4}permissions:\s*$/.test(l));
+  if (i < 0) return '';
+  const out = [];
+  for (const line of lines.slice(i + 1)) {
+    if (!/^ {6}\S/.test(line)) break;
+    out.push(line);
+  }
+  return out.join('\n');
+}
+
+/** Passos do job: `{ name, body }` por item de lista com 4 espacos de indentacao. */
+function parseSteps(job) {
+  const steps = [];
+  for (const line of job.split('\n')) {
+    const header = /^ {4}- name:\s*(.+?)\s*$/.exec(line);
+    if (header) {
+      steps.push({ name: header[1], lines: [line] });
+    } else if (steps.length > 0) {
+      steps[steps.length - 1].lines.push(line);
+    }
+  }
+  return steps.map((s) => ({ name: s.name, body: s.lines.join('\n') }));
+}
+
+const readWorkflow = () => readFileSync(WORKFLOW, 'utf8');
+
+function stepIndex(steps, name) {
+  const i = steps.findIndex((s) => s.name === name);
+  assert.ok(i >= 0, `passo "${name}" ausente no job publish`);
+  return i;
+}
+
+test('C2422 id-token write only in publish job; workflow level is contents read only', () => {
+  const text = readWorkflow();
+  const jobs = parseJobs(text);
+  assert.match(jobPermissions(jobs.publish), /^ {6}id-token: write$/m);
+  const top = topLevel(text);
+  assert.doesNotMatch(top, /id-token/);
+  assert.doesNotMatch(top, /packages:/);
+  assert.doesNotMatch(top, /actions:/);
+  assert.doesNotMatch(top, /contents: write/);
+  assert.match(top, /^permissions:\n {2}contents: read\s*$/m);
+  for (const [name, body] of Object.entries(jobs)) {
+    if (name !== 'publish') assert.doesNotMatch(body, /id-token/, `job ${name} nao deve ter id-token`);
+  }
+});
+
+test('C2423 file carries neither NPM_TOKEN nor NODE_AUTH_TOKEN', () => {
+  const text = readWorkflow();
+  const publishStep = parseSteps(parseJobs(text).publish).find((s) => s.name === 'Publish to npm');
+  assert.ok(publishStep, 'passo Publish to npm ausente');
+  assert.doesNotMatch(publishStep.body, /NPM_TOKEN/);
+  assert.doesNotMatch(publishStep.body, /NODE_AUTH_TOKEN/);
+  assert.doesNotMatch(text, /NPM_TOKEN/);
+  assert.doesNotMatch(text, /NODE_AUTH_TOKEN/);
+});
+
+test('C2424 publish precedes tag precedes release; tag and release only when should_publish is true', () => {
+  const steps = parseSteps(parseJobs(readWorkflow()).publish);
+  const publish = stepIndex(steps, 'Publish to npm');
+  const tag = stepIndex(steps, 'Create and push tag');
+  const release = stepIndex(steps, 'Create GitHub Release');
+  assert.ok(publish < tag, 'Publish to npm deve vir antes da tag');
+  assert.ok(tag < release, 'tag deve vir antes do Create GitHub Release');
+
+  const cond = "      if: steps.check_version.outputs.should_publish == 'true'";
+  for (const i of [publish, tag, release]) {
+    assert.ok(steps[i].body.split('\n').includes(cond), `passo "${steps[i].name}" sem a condicao should_publish == 'true'`);
+  }
+
+  assert.match(steps[release].body, /gh release view "\$TAG"/, 'Create GitHub Release sem gh release view (idempotencia)');
+  assert.match(steps[tag].body, /already exists, skipping tag creation/, 'tag perdeu o "ja existe, pula"');
+});
+
+test('C2425 publish job keeps needs, push-on-main if, exact npm, ignore-scripts, provenance and environment', () => {
+  const job = parseJobs(readWorkflow()).publish;
+  const lines = job.split('\n');
+  assert.ok(lines.includes('    needs: [test, build, security-audit]'), 'needs alterado ou ausente');
+  assert.ok(
+    lines.includes("    if: github.event_name == 'push' && github.ref == 'refs/heads/main'"),
+    'if: de push em main alterado ou ausente',
+  );
+  assert.ok(lines.includes('    environment: npm-publish'), 'environment: npm-publish ausente');
+  assert.ok(lines.some((l) => /npm install -g npm@11\.21\.3\s*$/.test(l)), 'npm@11.21.3 exato ausente');
+  assert.ok(lines.some((l) => /npm ci --ignore-scripts\s*$/.test(l)), 'npm ci --ignore-scripts ausente');
+  const publishLine = lines.find((l) => /npm publish\b/.test(l));
+  assert.ok(publishLine, 'npm publish ausente');
+  assert.match(publishLine, /--provenance/);
+  assert.match(publishLine, /--access public/);
+});
