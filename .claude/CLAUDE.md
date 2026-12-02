@@ -45,17 +45,19 @@ src/
 ```bash
 npm test              # Jest
 npm run build         # TypeScript compiler
-npm run lint          # ESLint
+npm run typecheck     # tsc sobre src, tests e examples
+npm run lint          # ESLint 9 (flat config)
 ```
 
 ## Convencoes
 
+- Node.js 22+ (`.nvmrc`); ESLint 9 com `eslint.config.mjs` (nao usar `.eslintrc*`)
 - TypeScript strict, Clean Architecture, SOLID
 - Testes unitarios + integracao
-- 95%+ cobertura
+- Cobertura minima de 80% (threshold em `jest.config.ts`)
 
 ## Indice
 
 - [Skills](skills/INDEX.md) — add-scraper, run-tests
 
-Agente `scraper-developer` e global do workspace.
+Agente de implementacao deste repo: `developer --stack=scraper`.

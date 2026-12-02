@@ -14,30 +14,36 @@ permissions:
 jobs:
   test:
     runs-on: ubuntu-latest
-    
+
     strategy:
       matrix:
-        node-version: [18.x, 20.x]
-    
+        node-version: [22.x, 24.x]
+
     steps:
     - name: Checkout repository
-      uses: actions/checkout@v4
-      
+      uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+
     - name: Use Node.js ${{ matrix.node-version }}
-      uses: actions/setup-node@v4
+      uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1  # v7.1.0
       with:
         node-version: ${{ matrix.node-version }}
         cache: 'npm'
-        
+
     - name: Install dependencies
       run: npm ci
-      
+
     - name: Run linting
       run: npm run lint
-      
+
+    - name: Run typecheck
+      run: npm run typecheck
+
+    - name: Run script tests
+      run: npm run test:scripts
+
     - name: Run tests with coverage
       run: npm run test:coverage
-      
+
     - name: Check coverage threshold
       run: |
         if [ -f coverage/lcov.info ]; then
@@ -46,32 +52,33 @@ jobs:
           echo "Coverage report not found"
           exit 1
         fi
-      
+
     - name: Upload coverage reports to Codecov
-      uses: codecov/codecov-action@v5
+      if: matrix.node-version == '22.x'
+      uses: codecov/codecov-action@303a32d7a59b442fa8d48b6a1cc6825c09c847a5  # v7.1.1
       with:
         token: ${{ secrets.CODECOV_TOKEN }}
 
   build:
     needs: test
     runs-on: ubuntu-latest
-    
+
     steps:
     - name: Checkout repository
-      uses: actions/checkout@v4
-      
-    - name: Use Node.js 20.x
-      uses: actions/setup-node@v4
+      uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+
+    - name: Use Node.js 22.x
+      uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1  # v7.1.0
       with:
-        node-version: 20.x
+        node-version: 22.x
         cache: 'npm'
-        
+
     - name: Install dependencies
       run: npm ci
-      
+
     - name: Build project
       run: npm run build
-      
+
     - name: Check build output
       run: |
         if [ -d "dist" ]; then
@@ -83,30 +90,30 @@ jobs:
         fi
 
   publish:
-    needs: [test, build]
+    needs: [test, build, security-audit]
     runs-on: ubuntu-latest
     if: github.event_name == 'push' && github.ref == 'refs/heads/main'
-    
+
     steps:
     - name: Checkout repository
-      uses: actions/checkout@v4
-      
-    - name: Use Node.js 20.x
-      uses: actions/setup-node@v4
+      uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+
+    - name: Use Node.js 22.x
+      uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1  # v7.1.0
       with:
-        node-version: 20.x
+        node-version: 22.x
         cache: 'npm'
         registry-url: 'https://registry.npmjs.org'
-        
+
     - name: Install dependencies
       run: npm ci
-      
+
     - name: Run tests one more time before publish
       run: npm run test:ci
-      
+
     - name: Build for production
       run: npm run build
-      
+
     - name: Get package version
       id: package_version
       run: |
@@ -114,12 +121,12 @@ jobs:
         echo "version=v$VERSION" >> $GITHUB_OUTPUT
         echo "version_number=$VERSION" >> $GITHUB_OUTPUT
         echo "Package version: $VERSION"
-        
+
     - name: Create and push tag
       run: |
         git config --local user.email "action@github.com"
         git config --local user.name "GitHub Action"
-        
+
         # Check if tag already exists
         if git rev-parse "${{ steps.package_version.outputs.version }}" >/dev/null 2>&1; then
           echo "Tag ${{ steps.package_version.outputs.version }} already exists, skipping tag creation"
@@ -128,7 +135,7 @@ jobs:
           git tag ${{ steps.package_version.outputs.version }}
           git push origin ${{ steps.package_version.outputs.version }}
         fi
-        
+
     - name: Check if version already published
       id: check_version
       run: |
@@ -140,37 +147,35 @@ jobs:
           echo "Version $VERSION not found on NPM, proceeding with publish"
           echo "should_publish=true" >> $GITHUB_OUTPUT
         fi
-        
+
     - name: Publish to npm
       if: steps.check_version.outputs.should_publish == 'true'
       run: npm publish
       env:
         NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
-        
+
     - name: Create GitHub Release
-      id: create_release
-      uses: actions/create-release@v1
       env:
-        GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-      with:
-        tag_name: ${{ steps.package_version.outputs.version }}
-        release_name: Release ${{ steps.package_version.outputs.version }}
-        body: |
-          ## Changes
-          
-          This release includes the latest changes from the main branch.
-          
-          ## Package Information
-          - **Version**: ${{ steps.package_version.outputs.version_number }}
-          - **NPM Package**: Available at [npmjs.com](https://www.npmjs.com/package/panini-scraper)
-          
-          ## Installation
-          ```bash
-          npm install panini-scraper@${{ steps.package_version.outputs.version_number }}
-          ```
-        draft: false
-        prerelease: false
-        
+        GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        TAG: ${{ steps.package_version.outputs.version }}
+        VERSION_NUMBER: ${{ steps.package_version.outputs.version_number }}
+      run: |
+        cat > "$RUNNER_TEMP/release-notes.md" <<NOTES
+        ## Changes
+
+        This release includes the latest changes from the main branch.
+
+        ## Package Information
+        - **Version**: ${VERSION_NUMBER}
+        - **NPM Package**: Available at [npmjs.com](https://www.npmjs.com/package/panini-scraper)
+
+        ## Installation
+        \`\`\`bash
+        npm install panini-scraper@${VERSION_NUMBER}
+        \`\`\`
+        NOTES
+        gh release create "$TAG" --title "Release $TAG" --notes-file "$RUNNER_TEMP/release-notes.md" --verify-tag
+
     - name: Create GitHub Release Assets
       run: |
         # Create a tarball of the package
@@ -179,35 +184,32 @@ jobs:
         TARBALL=$(ls panini-scraper-*.tgz)
         echo "Created package: $TARBALL"
         echo "tarball_name=$TARBALL" >> $GITHUB_ENV
-        
+
     - name: Upload Release Asset
-      uses: actions/upload-release-asset@v1
       env:
-        GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-      with:
-        upload_url: ${{ steps.create_release.outputs.upload_url }}
-        asset_path: ./${{ env.tarball_name }}
-        asset_name: ${{ env.tarball_name }}
-        asset_content_type: application/gzip
+        GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        TAG: ${{ steps.package_version.outputs.version }}
+        TARBALL: ${{ env.tarball_name }}
+      run: gh release upload "$TAG" "./$TARBALL"
 
   security-audit:
     runs-on: ubuntu-latest
-    
+
     steps:
     - name: Checkout repository
-      uses: actions/checkout@v4
-      
-    - name: Use Node.js 20.x
-      uses: actions/setup-node@v4
+      uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+
+    - name: Use Node.js 22.x
+      uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1  # v7.1.0
       with:
-        node-version: 20.x
+        node-version: 22.x
         cache: 'npm'
-        
+
     - name: Install dependencies
       run: npm ci
-      
+
     - name: Run security audit
-      run: npm audit --audit-level moderate
-      
+      run: npm audit --audit-level=moderate
+
     - name: Check for known vulnerabilities
       run: npx audit-ci --moderate

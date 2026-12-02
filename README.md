@@ -21,6 +21,8 @@ A powerful and elegant TypeScript library for scraping product information from 
 
 ## 📦 Installation
 
+Requires Node.js 22 or later.
+
 ```bash
 # NPM
 npm install panini-scraper
@@ -518,6 +520,9 @@ npm run test:coverage
 
 # Run linting
 npm run lint
+
+# Run type checking
+npm run typecheck
 
 # Build the project
 npm run build
