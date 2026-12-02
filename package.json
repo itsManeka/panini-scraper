@@ -45,12 +45,12 @@
     "license": "MIT",
     "repository": {
         "type": "git",
-        "url": "https://github.com/itsmaneka/panini-scraper.git"
+        "url": "git+https://github.com/itsManeka/panini-scraper.git"
     },
     "bugs": {
-        "url": "https://github.com/itsmaneka/panini-scraper/issues"
+        "url": "https://github.com/itsManeka/panini-scraper/issues"
     },
-    "homepage": "https://github.com/itsmaneka/panini-scraper#readme",
+    "homepage": "https://github.com/itsManeka/panini-scraper#readme",
     "dependencies": {
         "axios": "^1.5.0",
         "cheerio": "^1.0.0-rc.12"
