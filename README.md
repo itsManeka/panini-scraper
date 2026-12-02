@@ -528,6 +528,25 @@ npm run typecheck
 npm run build
 ```
 
+### For Maintainers
+
+Releases are manual: bump `version` in `package.json` and add the entry to `CHANGELOG.md` in the same PR; merge to `main` publishes the new version through the `publish.yml` workflow (tag `v<version>` and GitHub Release are created after the publish).
+
+Publishing uses npm Trusted Publishing (OIDC), so no npm token is stored in GitHub. The package's Trusted Publisher on npmjs.com (Settings -> Trusted Publisher -> GitHub Actions) must match the workflow exactly:
+
+- Owner: `itsManeka`
+- Repository: `panini-scraper`
+- Workflow: `publish.yml`
+- Environment: `npm-publish` (GitHub Environment restricted to the `main` branch)
+
+If the publish succeeds but the tag or the GitHub Release step fails, re-running the workflow publishes nothing and creates neither. Create them by hand from the released commit:
+
+```bash
+git tag v<version> <commit>
+git push origin v<version>
+gh release create v<version> --verify-tag --title "Release v<version>" --notes "<CHANGELOG entry>"
+```
+
 ## 📄 API Reference
 
 ### Main Functions

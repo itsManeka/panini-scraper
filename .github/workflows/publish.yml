@@ -7,9 +7,7 @@ on:
     branches: [ main ]
 
 permissions:
-  contents: write
-  packages: write
-  actions: read
+  contents: read
 
 jobs:
   test:
@@ -93,10 +91,16 @@ jobs:
     needs: [test, build, security-audit]
     runs-on: ubuntu-latest
     if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    environment: npm-publish
+    permissions:
+      contents: write
+      id-token: write
 
     steps:
     - name: Checkout repository
       uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+      with:
+        fetch-depth: 0
 
     - name: Use Node.js 22.x
       uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1  # v7.1.0
@@ -105,11 +109,13 @@ jobs:
         cache: 'npm'
         registry-url: 'https://registry.npmjs.org'
 
-    - name: Install dependencies
-      run: npm ci
+    - name: Install npm for Trusted Publishing
+      # Versao exata (Trusted Publishing exige npm >= 11.5.1); atualizar a mao, conferindo o changelog do npm
+      run: npm install -g npm@11.21.3
 
-    - name: Run tests one more time before publish
-      run: npm run test:ci
+    - name: Install dependencies
+      # Sem scripts de ciclo de vida das dependencias num job com id-token: write
+      run: npm ci --ignore-scripts
 
     - name: Build for production
       run: npm run build
@@ -122,25 +128,12 @@ jobs:
         echo "version_number=$VERSION" >> $GITHUB_OUTPUT
         echo "Package version: $VERSION"
 
-    - name: Create and push tag
-      run: |
-        git config --local user.email "action@github.com"
-        git config --local user.name "GitHub Action"
-
-        # Check if tag already exists
-        if git rev-parse "${{ steps.package_version.outputs.version }}" >/dev/null 2>&1; then
-          echo "Tag ${{ steps.package_version.outputs.version }} already exists, skipping tag creation"
-        else
-          echo "Creating tag ${{ steps.package_version.outputs.version }}"
-          git tag ${{ steps.package_version.outputs.version }}
-          git push origin ${{ steps.package_version.outputs.version }}
-        fi
-
     - name: Check if version already published
       id: check_version
+      env:
+        VERSION: ${{ steps.package_version.outputs.version_number }}
       run: |
-        VERSION=${{ steps.package_version.outputs.version_number }}
-        if npm view panini-scraper@$VERSION version >/dev/null 2>&1; then
+        if npm view "panini-scraper@$VERSION" version >/dev/null 2>&1; then
           echo "Version $VERSION already exists on NPM"
           echo "should_publish=false" >> $GITHUB_OUTPUT
         else
@@ -150,11 +143,28 @@ jobs:
 
     - name: Publish to npm
       if: steps.check_version.outputs.should_publish == 'true'
-      run: npm publish
+      # dist/ vem do passo Build; sem prepare/scripts de ciclo de vida com id-token: write
+      run: npm publish --provenance --access public --ignore-scripts
+
+    - name: Create and push tag
+      if: steps.check_version.outputs.should_publish == 'true'
       env:
-        NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
+        TAG: ${{ steps.package_version.outputs.version }}
+      run: |
+        git config --local user.email "action@github.com"
+        git config --local user.name "GitHub Action"
+
+        # Check if tag already exists
+        if git rev-parse -q --verify "refs/tags/$TAG" >/dev/null; then
+          echo "Tag $TAG already exists, skipping tag creation"
+        else
+          echo "Creating tag $TAG"
+          git tag "$TAG"
+          git push origin "refs/tags/$TAG"
+        fi
 
     - name: Create GitHub Release
+      if: steps.check_version.outputs.should_publish == 'true'
       env:
         GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         TAG: ${{ steps.package_version.outputs.version }}
@@ -174,18 +184,24 @@ jobs:
         npm install panini-scraper@${VERSION_NUMBER}
         \`\`\`
         NOTES
-        gh release create "$TAG" --title "Release $TAG" --notes-file "$RUNNER_TEMP/release-notes.md" --verify-tag
+        if gh release view "$TAG" >/dev/null 2>&1; then
+          echo "Release $TAG already exists, skipping release creation"
+        else
+          gh release create "$TAG" --title "Release $TAG" --notes-file "$RUNNER_TEMP/release-notes.md" --verify-tag
+        fi
 
     - name: Create GitHub Release Assets
+      if: steps.check_version.outputs.should_publish == 'true'
       run: |
         # Create a tarball of the package
-        npm pack
+        npm pack --ignore-scripts
         # The file is already named correctly: panini-scraper-VERSION.tgz
         TARBALL=$(ls panini-scraper-*.tgz)
         echo "Created package: $TARBALL"
         echo "tarball_name=$TARBALL" >> $GITHUB_ENV
 
     - name: Upload Release Asset
+      if: steps.check_version.outputs.should_publish == 'true'
       env:
         GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         TAG: ${{ steps.package_version.outputs.version }}
