@@ -83,7 +83,7 @@ export function extractPrices($: cheerio.CheerioAPI): { fullPrice: number; curre
 /**
  * Extracts numeric price from text
  */
-export function extractPriceFromText(text: string): number {
+function extractPriceFromText(text: string): number {
 	if (!text) return 0;
 
 	// Remove currency symbols and extract number

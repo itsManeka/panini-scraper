@@ -1,6 +1,6 @@
 import * as cheerio from 'cheerio';
 
-export const PANINI_BASE_URL = 'https://panini.com.br';
+const PANINI_BASE_URL = 'https://panini.com.br';
 
 /**
  * Extracts the main product image URL
@@ -160,7 +160,7 @@ export function extractImageUrl($: cheerio.CheerioAPI): string {
 /**
  * Attempts to construct image URL based on page content and known patterns
  */
-export function tryConstructImageUrl($: cheerio.CheerioAPI): string {
+function tryConstructImageUrl($: cheerio.CheerioAPI): string {
 	// Look for specific patterns in scripts or data attributes that directly reference images
 	const scripts = $('script');
 	let foundImageReference = '';
@@ -230,7 +230,7 @@ export function tryConstructImageUrl($: cheerio.CheerioAPI): string {
 /**
  * Checks if an image URL is a placeholder image
  */
-export function isPlaceholderImage(src: string): boolean {
+function isPlaceholderImage(src: string): boolean {
 	const placeholderPatterns = [
 		'placeholder',
 		'default/panini-placeholder',
