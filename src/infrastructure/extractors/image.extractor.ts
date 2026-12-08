@@ -1,0 +1,245 @@
+import * as cheerio from 'cheerio';
+
+export const PANINI_BASE_URL = 'https://panini.com.br';
+
+/**
+ * Extracts the main product image URL
+ */
+export function extractImageUrl($: cheerio.CheerioAPI): string {
+	// First, look for external image sources that are not placeholders
+	const externalImageSources = [
+		'img[src*="cloudfront"]',
+		'img[src*="amazonaws.com"]',
+		'img[data-src*="cloudfront"]',
+		'img[data-original*="cloudfront"]',
+		'img[data-lazy*="cloudfront"]'
+	];
+
+	for (const selector of externalImageSources) {
+		const img = $(selector).first();
+		const src = img.attr('src') ||
+			img.attr('data-src') ||
+			img.attr('data-lazy') ||
+			img.attr('data-original') ||
+			'';
+
+		if (src && !isPlaceholderImage(src)) {
+			return src;
+		}
+	}
+
+	// Look for any images with CloudFront or external CDN URLs in the entire page
+	let foundExternalImage = '';
+	$('img').each((_index, element) => {
+		const img = $(element);
+		const srcAttributes = [
+			img.attr('src'),
+			img.attr('data-src'),
+			img.attr('data-lazy'),
+			img.attr('data-original')
+		];
+
+		for (const src of srcAttributes) {
+			if (src && (src.includes('cloudfront') || src.includes('amazonaws.com')) && !isPlaceholderImage(src)) {
+				foundExternalImage = src;
+				return false; // Break out of each loop
+			}
+		}
+	});
+
+	if (foundExternalImage) {
+		return foundExternalImage;
+	}
+
+	// Try to find real image URLs in JavaScript content
+	const constructedImageUrl = tryConstructImageUrl($);
+	if (constructedImageUrl) {
+		return constructedImageUrl;
+	}
+
+	// Fallback to original selectors but filter out placeholders
+	const imageSelectors = [
+		'.product-image img',
+		'.product-photo img',
+		'.main-image img',
+		'.product-gallery img',
+		'.gallery img:first',
+		'.hero-image img',
+		'.primary-image img',
+		'[data-testid="product-image"] img',
+		'.product-media img',
+		'img[alt*="produto"]',
+		'img[alt*="product"]'
+	];
+
+	for (const selector of imageSelectors) {
+		const img = $(selector).first();
+		let src = img.attr('src') ||
+			img.attr('data-src') ||
+			img.attr('data-lazy') ||
+			img.attr('data-original') ||
+			'';
+
+		if (src && !isPlaceholderImage(src)) {
+			// Convert relative URLs to absolute
+			if (src.startsWith('/')) {
+				src = PANINI_BASE_URL + src;
+			}
+			// Make sure it's a valid image URL and not a placeholder
+			if ((src.includes('.jpg') || src.includes('.jpeg') || src.includes('.png') || src.includes('.webp') || src.includes('cloudfront')) &&
+				!isPlaceholderImage(src)) {
+				return src;
+			}
+		}
+	}
+
+	// Try to find images in specific containers
+	const containerSelectors = [
+		'.product-image-main',
+		'.product-images',
+		'.image-container',
+		'.hero-section'
+	];
+
+	for (const containerSelector of containerSelectors) {
+		const container = $(containerSelector);
+		if (container.length > 0) {
+			const img = container.find('img').first();
+			let src = img.attr('src') || img.attr('data-src') || '';
+
+			if (src && !isPlaceholderImage(src)) {
+				if (src.startsWith('/')) {
+					src = PANINI_BASE_URL + src;
+				}
+				if ((src.includes('.jpg') || src.includes('.jpeg') || src.includes('.png') || src.includes('.webp') || src.includes('cloudfront')) &&
+					!isPlaceholderImage(src)) {
+					return src;
+				}
+			}
+		}
+	}
+
+	// Last resort: try to find ANY non-placeholder image, even if it's local
+	let fallbackImage = '';
+	$('img').each((_index, element) => {
+		const img = $(element);
+		const srcAttributes = [
+			img.attr('src'),
+			img.attr('data-src'),
+			img.attr('data-lazy'),
+			img.attr('data-original')
+		];
+
+		for (const src of srcAttributes) {
+			if (src && !isPlaceholderImage(src)) {
+				// Skip navigation and logo images
+				if (!src.includes('logo') &&
+					!src.includes('nav') &&
+					!src.includes('icon') &&
+					!src.includes('banner') &&
+					(src.includes('.jpg') || src.includes('.jpeg') || src.includes('.png') || src.includes('.webp'))) {
+
+					const absoluteSrc = src.startsWith('/') ? PANINI_BASE_URL + src : src;
+
+					if (!fallbackImage) {
+						fallbackImage = absoluteSrc;
+					}
+				}
+			}
+		}
+	});
+
+	if (fallbackImage) {
+		return fallbackImage;
+	}
+
+	// If no valid image found, return empty string instead of constructing potentially invalid URLs
+	return '';
+}
+
+/**
+ * Attempts to construct image URL based on page content and known patterns
+ */
+export function tryConstructImageUrl($: cheerio.CheerioAPI): string {
+	// Look for specific patterns in scripts or data attributes that directly reference images
+	const scripts = $('script');
+	let foundImageReference = '';
+
+	scripts.each((_index, element) => {
+		const scriptContent = $(element).html() || '';
+
+		// Look for JSON data with image URLs
+		try {
+			// Try to find JSON objects that might contain image data
+			const jsonMatches = scriptContent.match(/\{[^{}]*"image"[^{}]*\}/g) ||
+				scriptContent.match(/\{[^{}]*"src"[^{}]*\}/g) ||
+				scriptContent.match(/\{[^{}]*"url"[^{}]*\}/g);
+
+			if (jsonMatches) {
+				for (const jsonMatch of jsonMatches) {
+					try {
+						const parsedJson = JSON.parse(jsonMatch);
+						const imageFields = ['image', 'src', 'url', 'imageUrl', 'photo'];
+
+						for (const field of imageFields) {
+							if (parsedJson[field] && typeof parsedJson[field] === 'string') {
+								const imageUrl = parsedJson[field];
+								if (!isPlaceholderImage(imageUrl) &&
+									(imageUrl.includes('http') || imageUrl.startsWith('/'))) {
+									foundImageReference = imageUrl.startsWith('/') ? PANINI_BASE_URL + imageUrl : imageUrl;
+									return false; // Break
+								}
+							}
+						}
+					} catch {
+						// Ignore JSON parsing errors
+					}
+				}
+			}
+		} catch {
+			// Ignore errors
+		}
+
+		// Look for CloudFront URLs in JavaScript - must be complete URLs
+		const cloudFrontMatch = scriptContent.match(/https:\/\/d[a-z0-9]+\.cloudfront\.net\/[^"'\s]+\.(jpg|jpeg|png|webp)/gi);
+		if (cloudFrontMatch && cloudFrontMatch.length > 0) {
+			foundImageReference = cloudFrontMatch[0];
+			return false; // Break
+		}
+
+		// Look for other CDN image URLs
+		const cdnImageMatch = scriptContent.match(/https:\/\/[^"'\s]+\.(jpg|jpeg|png|webp)/gi);
+		if (cdnImageMatch && cdnImageMatch.length > 0) {
+			// Filter out placeholders and social media images
+			const validImages = cdnImageMatch.filter(url =>
+				!isPlaceholderImage(url) &&
+				!url.includes('facebook.com') &&
+				!url.includes('twitter.com') &&
+				!url.includes('instagram.com')
+			);
+			if (validImages.length > 0) {
+				foundImageReference = validImages[0];
+				return false; // Break
+			}
+		}
+	});
+
+	return foundImageReference;
+}
+
+/**
+ * Checks if an image URL is a placeholder image
+ */
+export function isPlaceholderImage(src: string): boolean {
+	const placeholderPatterns = [
+		'placeholder',
+		'default/panini-placeholder',
+		'no-image',
+		'loading',
+		'spinner'
+	];
+
+	return placeholderPatterns.some(pattern =>
+		src.toLowerCase().includes(pattern.toLowerCase())
+	);
+}
