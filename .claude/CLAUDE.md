@@ -25,7 +25,7 @@ Clean Architecture (domain -> use cases -> infrastructure).
 src/
   domain/          product.entity.ts, product.repository.ts
   usecases/        scrapeProduct.usecase.ts
-  infrastructure/  httpClient.ts, paniniScraper.service.ts
+  infrastructure/  httpClient.ts, paniniScraper.service.ts, extractors/ (title, price, format, contributors, productId, image, stock, preOrder)
   interfaces/      tipos de interface
 ```
 

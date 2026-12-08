@@ -472,7 +472,8 @@ src/
 │   └── scrapeProduct.usecase.ts
 └── infrastructure/      # External implementations
     ├── httpClient.ts
-    └── paniniScraper.service.ts
+    ├── paniniScraper.service.ts
+    └── extractors/          # Pure extraction functions (title, price, format, ...)
 ```
 
 ### Layer Responsibilities

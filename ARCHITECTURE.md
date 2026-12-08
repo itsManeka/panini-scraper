@@ -216,7 +216,8 @@ src/
 │   └── scrapeProduct.usecase.ts
 └── infrastructure/   # External concerns (outermost layer)
     ├── httpClient.ts
-    └── paniniScraper.service.ts
+    ├── paniniScraper.service.ts
+    └── extractors/       # Pure extraction functions (title, price, format, ...)
 ```
 
 ### ✅ Testability
