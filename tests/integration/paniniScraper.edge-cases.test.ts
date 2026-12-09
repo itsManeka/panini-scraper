@@ -344,7 +344,7 @@ describe('PaniniScraperService Edge Cases', () => {
             expect(result.id).toBe('product-abc');
         });
 
-        it('should extract ID from reference text in HTML', async () => {
+        it('should not read free "Referência:" text outside structured selectors and fall back to URL', async () => {
             const mockHtml = `
                 <html>
                     <body>
@@ -361,7 +361,7 @@ describe('PaniniScraperService Edge Cases', () => {
             mockHttpClient.get.mockResolvedValue({ data: mockHtml } as any);
 
             const result = await scraperService.scrapeProduct('https://panini.com.br/reference-test');
-            expect(result.id).toBe('ABC123XYZ');
+            expect(result.id).toBe('reference-test');
         });
 
         it('should generate timestamp ID when no ID patterns found', async () => {

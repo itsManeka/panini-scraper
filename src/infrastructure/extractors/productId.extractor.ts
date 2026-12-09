@@ -57,12 +57,8 @@ export function extractProductId($: cheerio.CheerioAPI, url: string): string {
 		}
 	}
 
-	// Fallback 3: Try a broader search for reference in page text
-	const allText = $('body').text();
-	const globalReferenceMatch = allText.match(/referência[:\s]*([A-Z0-9-_]+)/i);
-	if (globalReferenceMatch && globalReferenceMatch[1]) {
-		return globalReferenceMatch[1];
-	}
+	// Fallback 3 (leitura do texto do body) removido: o texto livre da pagina nao e fonte de id
+	// (classe de falso positivo da f790). Sem seletor estruturado, a cadeia cai na URL.
 
 	// Fallback 4: Extract from URL
 	const urlParts = url.split('/');

@@ -231,7 +231,7 @@ describe('HttpClient retry', () => {
 
         expect(getMock).toHaveBeenCalledWith('https://example.com');
         const createArg = axios.create.mock.calls[0][0];
-        expect(Object.keys(createArg).sort()).toEqual(['headers', 'timeout']);
+        expect(Object.keys(createArg).sort()).toEqual(['headers', 'maxContentLength', 'timeout']);
     });
 
     it('caps the exponential delay at maxDelayMs', async () => {

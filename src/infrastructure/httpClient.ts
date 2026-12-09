@@ -22,6 +22,11 @@ const USER_AGENT_POOL: readonly string[] = [
  * other 4xx responses and cancelled requests are not, and errors that do not come from Axios are rethrown unchanged. On 429 and 503, a `Retry-After` header (seconds or HTTP date)
  * replaces the backoff delay, still capped; a past or unparseable value falls back to the backoff. Pass `retry: { maxRetries: 0 }` to disable retries.
  *
+ * The response body is capped at `maxContentLength` bytes (default 5 MB; an invalid value falls back to the default).
+ * A response over the cap fails at once with `HTTP request failed` and is never retried. `maxBodyLength` is not set:
+ * it limits the request body and this client only sends GET requests. The cap is measured by Axios on the
+ * decompressed stream (see the gzip test).
+ *
  * The User-Agent rotates round-robin across a pool of browser User-Agents, one per attempt (retries
  * included), starting at Chrome 120. An explicit `userAgent`, or a `User-Agent` entry in `headers`
  * (any key casing), fixes the value and turns rotation off.
@@ -57,6 +62,25 @@ export class HttpClient {
     private rotateUserAgent: boolean;
     private uaIndex = 0;
     private static readonly MAX_RETRIES_CEILING = 10;
+    /** Default response size cap: 5 MB, about 17x the real product page (~290 KB). */
+    private static readonly DEFAULT_MAX_CONTENT_LENGTH = 5 * 1024 * 1024;
+
+    /** A cap that is not a finite number greater than 0 falls back to the default. */
+    private static sanitizeMaxContentLength(value: unknown): number {
+        return typeof value === 'number' && Number.isFinite(value) && value > 0
+            ? value
+            : HttpClient.DEFAULT_MAX_CONTENT_LENGTH;
+    }
+
+    /** True for the error Axios throws when the response body exceeds `maxContentLength` (it carries no `response`). */
+    private static isContentLengthExceeded(error: { code?: string; message?: string; response?: unknown }): boolean {
+        return (
+            error.response === undefined &&
+            error.code === 'ERR_BAD_RESPONSE' &&
+            typeof error.message === 'string' &&
+            error.message.includes('maxContentLength')
+        );
+    }
 
     /** A delay that is not a finite, non-negative number falls back to the default. */
     private static sanitizeDelay(value: unknown, fallback: number): number {
@@ -88,6 +112,7 @@ export class HttpClient {
 
         const axiosConfig: AxiosRequestConfig = {
             timeout: config?.timeout || 15000,
+            maxContentLength: HttpClient.sanitizeMaxContentLength(config?.maxContentLength),
             headers: {
                 'User-Agent': config?.userAgent || USER_AGENT_POOL[0],
                 'Accept': 'text/html,application/xhtml+xml,application/xml;q=0.9,image/avif,image/webp,image/apng,*/*;q=0.8',
@@ -158,7 +183,8 @@ export class HttpClient {
                 const response = (error as { response?: { status?: number; headers?: Record<string, unknown> } }).response;
                 const status = response?.status;
                 const cancelled = status === undefined && axios.isCancel(error);
-                const retryable = !cancelled && (status === undefined || status === 429 || status >= 500);
+                const exceeded = HttpClient.isContentLengthExceeded(error);
+                const retryable = !cancelled && !exceeded && (status === undefined || status === 429 || status >= 500);
                 if (!retryable || attempt >= this.maxRetries) {
                     throw new Error(`HTTP request failed: ${error.message} (${status || 'unknown'})`);
                 }
@@ -216,6 +242,10 @@ export class HttpClient {
     updateConfig(config: HttpConfig): void {
         if (config.timeout) {
             this.client.defaults.timeout = config.timeout;
+        }
+
+        if (config.maxContentLength !== undefined) {
+            this.client.defaults.maxContentLength = HttpClient.sanitizeMaxContentLength(config.maxContentLength);
         }
 
         if (config.headers) {
