@@ -158,7 +158,8 @@ export class HttpClient {
             return Number(text) * 1000;
         }
         const date = Date.parse(text);
-        return Number.isNaN(date) ? undefined : Math.max(0, date - Date.now());
+        const diff = date - Date.now();
+        return Number.isNaN(date) || diff <= 0 ? undefined : diff;
     }
 
     /**

@@ -87,6 +87,59 @@ describe('HttpClient retry', () => {
         expect(sleep).toHaveBeenCalledWith(8000);
     });
 
+    describe('Retry-After as HTTP date', () => {
+        const NOW = 1_800_000_000_000;
+
+        beforeEach(() => {
+            jest.spyOn(Date, 'now').mockReturnValue(NOW);
+        });
+
+        const sleepFor = async (retryAfter: string) => {
+            getMock.mockRejectedValueOnce(axiosFailure(429, { 'retry-after': retryAfter })).mockResolvedValueOnce(okResponse);
+            await build().get('https://example.com');
+            return sleep.mock.calls[0][0] as number;
+        };
+
+        it('uses the difference to a future date, capped at maxDelayMs', async () => {
+            expect(await sleepFor(new Date(NOW + 3000).toUTCString())).toBe(3000);
+
+            sleep.mockClear();
+            getMock.mockReset();
+            expect(await sleepFor(new Date(NOW + 60000).toUTCString())).toBe(8000);
+        });
+
+        it('falls back to the calculated backoff for a past date or an invalid value, never NaN', async () => {
+            expect(await sleepFor(new Date(NOW - 5000).toUTCString())).toBe(500);
+
+            sleep.mockClear();
+            getMock.mockReset();
+            const invalid = await sleepFor('abc');
+            expect(Number.isNaN(invalid)).toBe(false);
+            expect(invalid).toBe(500);
+        });
+    });
+
+    it('really waits with the default sleep: get resolves only after advancing 500 ms', async () => {
+        jest.useFakeTimers();
+        try {
+            getMock.mockRejectedValueOnce(axiosFailure(500)).mockResolvedValueOnce(okResponse);
+            let resolved = false;
+            const pending = new HttpClient().get('https://example.com').then((r) => {
+                resolved = true;
+                return r;
+            });
+
+            await jest.advanceTimersByTimeAsync(499);
+            expect(resolved).toBe(false);
+
+            await jest.advanceTimersByTimeAsync(1);
+            await expect(pending).resolves.toEqual(okResponse);
+            expect(resolved).toBe(true);
+        } finally {
+            jest.useRealTimers();
+        }
+    });
+
     it('does a single attempt when maxRetries is 0', async () => {
         getMock.mockRejectedValue(axiosFailure(500));
 
