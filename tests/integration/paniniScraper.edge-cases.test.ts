@@ -248,6 +248,28 @@ describe('PaniniScraperService Edge Cases', () => {
             }
         });
 
+        it('should not detect pre-order from loose text variations without presale label (D4)', async () => {
+            const testCases = ['pre-order', 'Pré-lançamento', 'PRE-ORDER'];
+
+            for (const looseText of testCases) {
+                const mockHtml = `
+                    <html>
+                        <body>
+                            <h1>Loose Text Test</h1>
+                            <div class="price">R$ 25,00</div>
+                            <div class="product-status">${looseText}</div>
+                            <img src="/test.jpg" />
+                        </body>
+                    </html>
+                `;
+
+                mockHttpClient.get.mockResolvedValue({ data: mockHtml } as never);
+
+                const result = await scraperService.scrapeProduct('https://panini.com.br/loose-text-test');
+                expect(result.isPreOrder).toBe(false);
+            }
+        });
+
         it('should not detect pre-order when element is hidden', async () => {
             const mockHtml = `
                 <html>

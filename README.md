@@ -645,8 +645,8 @@ console.log(entity.discountPercentage);
 
 - Some product pages may have different HTML structures
 - Image URLs might be placeholders for new products
-- Pre-order detection depends on Portuguese text patterns
-- Stock status is inferred from page content
+- Pre-order detection depends on the site's pre-sale label or on the page's structured data (JSON-LD)
+- Stock status is read from the main product block and the page's structured data; when neither is present, the product is assumed to be in stock
 
 ## 📝 Changelog
 

@@ -101,6 +101,17 @@ describe('extractStockStatus (escopado em .product-info-main)', () => {
 		expect(extractStockStatus($)).toBe(true);
 	});
 
+	it('precedencia: .stock.unavailable e .stock.available ambos em .product-info-main -> false', () => {
+		const $ = cheerio.load(`<html><body><div class="product-info-main">
+			<div class="stock available"><span>Em estoque</span></div>
+			<div class="stock unavailable"><span>Fora de estoque</span></div>
+		</div></body></html>`);
+
+		expect($('.product-info-main .stock.available')).toHaveLength(1);
+		expect($('.product-info-main .stock.unavailable')).toHaveLength(1);
+		expect(extractStockStatus($)).toBe(false);
+	});
+
 	it('C2433 #product-addtocart-button disabled em fixture em estoque nao altera o resultado -> true', () => {
 		const $ = loadFixture('panini-em-estoque.html');
 

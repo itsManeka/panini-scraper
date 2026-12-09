@@ -5,6 +5,13 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+
+### Fixed
+
+- `inStock` no longer reports in-stock products as out of stock because of the "Fora de estoque" labels of related volumes listed on the same page. Stock is now read only from the main product block, falling back to the page's structured data (JSON-LD `offers.availability`), and defaults to in stock when neither is present.
+- `isPreOrder` no longer turns true from loose "pré-venda" text elsewhere on the page. It is true only when the visible pre-sale label is present or the structured data marks the offer as `PreOrder`.
+
 ## [2.0.0] - 2026-11-30
 
 ### Changed - **Breaking Changes**
