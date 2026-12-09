@@ -1,6 +1,15 @@
 import axios, { AxiosInstance, AxiosRequestConfig, AxiosResponse } from 'axios';
 import { HttpConfig } from '../domain/product.repository';
 
+/** Browser User-Agent pool rotated round-robin; the first entry is the historical default (Chrome 120). */
+const USER_AGENT_POOL: readonly string[] = [
+    'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36',
+    'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/121.0.0.0 Safari/537.36',
+    'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.2 Safari/605.1.15',
+    'Mozilla/5.0 (Windows NT 10.0; Win64; x64; rv:121.0) Gecko/20100101 Firefox/121.0',
+    'Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36'
+];
+
 /**
  * HTTP client wrapper that provides a configurable interface for making HTTP requests.
  * 
@@ -35,6 +44,9 @@ export class HttpClient {
     private readonly baseDelayMs: number;
     private readonly maxDelayMs: number;
     private readonly sleep: (ms: number) => Promise<void>;
+    /** True while no explicit User-Agent was given: each attempt takes the next pool entry. */
+    private rotateUserAgent: boolean;
+    private uaIndex = 0;
 
     /**
      * Creates a new HttpClient instance with the specified configuration.
@@ -51,10 +63,13 @@ export class HttpClient {
         this.maxDelayMs = config?.retry?.maxDelayMs ?? 8000;
         this.sleep = options?.sleep ?? ((ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms)));
 
+        const headerUa = HttpClient.findUserAgentKey(config?.headers);
+        this.rotateUserAgent = !config?.userAgent && headerUa === undefined;
+
         const axiosConfig: AxiosRequestConfig = {
             timeout: config?.timeout || 15000,
             headers: {
-                'User-Agent': config?.userAgent || 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36',
+                'User-Agent': config?.userAgent || USER_AGENT_POOL[0],
                 'Accept': 'text/html,application/xhtml+xml,application/xml;q=0.9,image/avif,image/webp,image/apng,*/*;q=0.8',
                 'Accept-Language': 'pt-BR,pt;q=0.9,en;q=0.8',
                 'Accept-Encoding': 'gzip, deflate, br',
@@ -69,6 +84,12 @@ export class HttpClient {
                 ...config?.headers
             }
         };
+
+        if (headerUa !== undefined && headerUa !== 'User-Agent' && axiosConfig.headers) {
+            const headers = axiosConfig.headers as Record<string, unknown>;
+            headers['User-Agent'] = headers[headerUa];
+            delete headers[headerUa];
+        }
 
         if (config?.proxy) {
             axiosConfig.proxy = {
@@ -100,6 +121,10 @@ export class HttpClient {
      */
     async get(url: string): Promise<AxiosResponse<string>> {
         for (let attempt = 0; ; attempt++) {
+            if (this.rotateUserAgent) {
+                this.client.defaults.headers['User-Agent'] = USER_AGENT_POOL[this.uaIndex % USER_AGENT_POOL.length];
+                this.uaIndex = (this.uaIndex + 1) % USER_AGENT_POOL.length;
+            }
             try {
                 return await this.client.get<string>(url);
             } catch (error: unknown) {
@@ -169,10 +194,25 @@ export class HttpClient {
                 ...this.client.defaults.headers,
                 ...config.headers
             };
+            const uaKey = HttpClient.findUserAgentKey(config.headers);
+            if (uaKey !== undefined) {
+                this.rotateUserAgent = false;
+                if (uaKey !== 'User-Agent') {
+                    const defaults = this.client.defaults.headers as unknown as Record<string, unknown>;
+                    defaults['User-Agent'] = defaults[uaKey];
+                    delete defaults[uaKey];
+                }
+            }
         }
 
         if (config.userAgent) {
+            this.rotateUserAgent = false;
             this.client.defaults.headers['User-Agent'] = config.userAgent;
         }
+    }
+
+    /** Case-insensitive lookup of a User-Agent key in a headers object. */
+    private static findUserAgentKey(headers?: Record<string, unknown>): string | undefined {
+        return headers ? Object.keys(headers).find((key) => key.toLowerCase() === 'user-agent') : undefined;
     }
 }
