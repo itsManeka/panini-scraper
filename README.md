@@ -411,6 +411,9 @@ interface HttpConfig {
     /** Cap for any single delay, including Retry-After, in ms (default: 8000) */
     maxDelayMs?: number;
   };
+
+  /** Maximum response body size in bytes (default: 5242880, 5 MB); larger responses are rejected */
+  maxContentLength?: number;
   
   /** Proxy configuration */
   proxy?: {
@@ -429,6 +432,10 @@ interface HttpConfig {
 Transient failures are retried automatically: network errors, timeouts, 5xx and 429 responses get up to 3 retries after the first attempt, with exponential backoff starting at 500 ms and capped at 8 s. On 429 and 503, a `Retry-After` header (seconds or HTTP date) replaces the backoff delay, still capped. Other 4xx responses and cancelled requests are not retried. Invalid retry values (`NaN`, `Infinity`, negative or non-numeric) fall back to the defaults, and `maxRetries` is capped at 10. To disable retries, pass `retry: { maxRetries: 0 }`.
 
 Without an explicit User-Agent, each request attempt sends a different browser User-Agent, cycling through a pool. Setting `userAgent`, or a `User-Agent` header, keeps that value for every request instead.
+
+### Response size limit
+
+Response bodies are capped at 5 MB by default (`maxContentLength`, also applied to the decompressed size of gzip responses). A larger response fails with `HTTP request failed` and is not retried. Invalid values (`NaN`, `Infinity`, zero, negative or non-numeric) fall back to the default; the cap cannot be disabled. JSON-LD blocks larger than 256 KB are skipped without being parsed.
 
 ## 🧪 Testing
 
