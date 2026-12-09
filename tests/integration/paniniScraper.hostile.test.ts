@@ -110,6 +110,70 @@ describe('PaniniScraperService com HTML hostil e fixtures reais', () => {
 	});
 });
 
+function jsonLdBlock(marker: string): string {
+	return `<script type="application/ld+json">{"@type":"Product","name":"${marker}","offers":{"availability":"https://schema.org/InStock"}}</script>`;
+}
+
+function parseCallsWith(spy: jest.SpyInstance, marker: string): number {
+	return spy.mock.calls.filter(call => typeof call[0] === 'string' && call[0].includes(marker)).length;
+}
+
+describe('PaniniScraperService le o JSON-LD uma vez por pagina', () => {
+	let parseSpy: jest.SpyInstance;
+
+	beforeEach(() => {
+		jest.clearAllMocks();
+		parseSpy = jest.spyOn(JSON, 'parse');
+	});
+
+	afterEach(() => {
+		parseSpy.mockRestore();
+	});
+
+	it('C2536 pagina com 11 blocos JSON-LD e os dois extratores no JSON-LD gera 1 warn e 1 leitura', async () => {
+		const blocks = Array.from({ length: 11 }, (_, i) => jsonLdBlock(`hostil-bloco-${i}`)).join('\n');
+		mockGet(`<html><head>${blocks}</head><body><h1>Produto</h1><span class="price">R$ 43,90</span></body></html>`);
+		const logger = spyLogger();
+		const service = new PaniniScraperService(undefined, logger);
+
+		await service.scrapeProduct('https://panini.com.br/hostil-json-ld');
+
+		expect(warnedFields(logger).filter(f => f === 'jsonLd').length).toBe(1);
+		expect(parseCallsWith(parseSpy, 'hostil-bloco-0')).toBe(1);
+	});
+
+	it.each([
+		['panini-pre-venda.html', 0],
+		['panini-em-estoque.html', 1]
+	])(
+		'C2537 fixture %s com bloco JSON-LD pesado le o bloco no maximo as vezes esperadas (leitor compartilhado)',
+		async (fixture, expectedParses) => {
+			const html = fs
+				.readFileSync(path.join(__dirname, '..', 'fixtures', fixture), 'utf-8')
+				.replace('</body>', `${jsonLdBlock('pesado-marcador-unico')}</body>`);
+			mockGet(html);
+			const logger = spyLogger();
+			const service = new PaniniScraperService(undefined, logger);
+
+			await service.scrapeProduct(`https://panini.com.br/${fixture}`);
+
+			expect(parseCallsWith(parseSpy, 'pesado-marcador-unico')).toBe(expectedParses);
+			expect(warnedFields(logger)).not.toContain('jsonLd');
+		}
+	);
+
+	it('C2538 resultado do caso hostil de JSON-LD segue o do JSON-LD (em estoque, sem pre-venda)', async () => {
+		const blocks = Array.from({ length: 11 }, (_, i) => jsonLdBlock(`hostil-bloco-${i}`)).join('\n');
+		mockGet(`<html><head>${blocks}</head><body><h1>Produto</h1><span class="price">R$ 43,90</span></body></html>`);
+		const service = new PaniniScraperService(undefined, spyLogger());
+
+		const product = await service.scrapeProduct('https://panini.com.br/hostil-json-ld');
+
+		expect(product.inStock).toBe(true);
+		expect(product.isPreOrder).toBe(false);
+	});
+});
+
 const IMG = 'https://d14d9vp3wdof84.cloudfront.net/image/589816272436/';
 
 const EXPECTED: Record<string, unknown> = {

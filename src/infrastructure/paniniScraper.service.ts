@@ -13,6 +13,7 @@ import { extractTitle } from './extractors/title.extractor';
 import { extractPrices } from './extractors/price.extractor';
 import { extractPreOrderStatus } from './extractors/preOrder.extractor';
 import { extractStockStatus } from './extractors/stock.extractor';
+import { createJsonLdReader } from './extractors/jsonLdProduct';
 import { extractImageUrl } from './extractors/image.extractor';
 import { extractFormat } from './extractors/format.extractor';
 import { extractContributors } from './extractors/contributors.extractor';
@@ -47,8 +48,9 @@ export class PaniniScraperService implements ProductRepository {
 			// Extract product information from the page
 			const title = this.extractTitle($);
 			const { fullPrice, currentPrice } = extractPrices($, this.logger);
-			const isPreOrder = extractPreOrderStatus($, this.logger);
-			const inStock = extractStockStatus($, this.logger);
+			const readJsonLd = createJsonLdReader($, this.logger);
+			const isPreOrder = extractPreOrderStatus($, this.logger, readJsonLd);
+			const inStock = extractStockStatus($, this.logger, readJsonLd);
 			const imageUrl = extractImageUrl($, this.logger);
 			const format = extractFormat($, this.logger);
 			const contributors = extractContributors($, this.logger);
