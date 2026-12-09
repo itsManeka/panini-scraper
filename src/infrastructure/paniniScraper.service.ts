@@ -46,12 +46,12 @@ export class PaniniScraperService implements ProductRepository {
 
 			// Extract product information from the page
 			const title = this.extractTitle($);
-			const { fullPrice, currentPrice } = extractPrices($);
-			const isPreOrder = extractPreOrderStatus($);
-			const inStock = extractStockStatus($);
-			const imageUrl = extractImageUrl($);
-			const format = extractFormat($);
-			const contributors = extractContributors($);
+			const { fullPrice, currentPrice } = extractPrices($, this.logger);
+			const isPreOrder = extractPreOrderStatus($, this.logger);
+			const inStock = extractStockStatus($, this.logger);
+			const imageUrl = extractImageUrl($, this.logger);
+			const format = extractFormat($, this.logger);
+			const contributors = extractContributors($, this.logger);
 			const id = extractProductId($, url, this.logger);
 
 			const product = new ProductEntity(
@@ -96,7 +96,7 @@ export class PaniniScraperService implements ProductRepository {
 	 * Extracts the product title from the page (delegates to the title extractor)
 	 */
 	private extractTitle($: cheerio.CheerioAPI): string {
-		return extractTitle($);
+		return extractTitle($, this.logger);
 	}
 
 	/**

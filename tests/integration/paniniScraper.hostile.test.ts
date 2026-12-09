@@ -1,0 +1,166 @@
+import * as fs from 'fs';
+import * as path from 'path';
+import { PaniniScraperService } from '../../src/infrastructure/paniniScraper.service';
+import { HttpClient } from '../../src/infrastructure/httpClient';
+import { scrapePaniniProduct } from '../../src';
+import { Logger } from '../../src/domain/logger';
+
+jest.mock('../../src/infrastructure/httpClient');
+
+const FIXTURES = [
+	'panini-em-estoque.html',
+	'panini-esgotado.html',
+	'panini-pre-venda.html',
+	'panini-falso-positivo.html',
+	'panini-falso-positivo-2.html'
+];
+
+function spyLogger(): { warn: jest.Mock } & Logger {
+	return { warn: jest.fn() };
+}
+
+function mockGet(html: string): void {
+	jest.mocked(HttpClient).mockImplementation(
+		() =>
+			({
+				get: jest.fn().mockResolvedValue({ data: html }),
+				updateConfig: jest.fn()
+			}) as Partial<HttpClient> as HttpClient
+	);
+}
+
+function warnedFields(logger: { warn: jest.Mock }): string[] {
+	return logger.warn.mock.calls.map(call => String((call[1] as { field?: string } | undefined)?.field));
+}
+
+function hostileHtml(): string {
+	return `<html><body>
+		<h1>${'T'.repeat(5000)}</h1>
+		<table class="additional-attributes">
+			<tr><td data-th="Encadernação">${'F'.repeat(500)}</td></tr>
+			<tr><td data-th="Autores">${'A'.repeat(3000)}</td></tr>
+		</table>
+		<span class="price-current">${'9'.repeat(400)}</span>
+		<span class="price">R$ 43,90</span>
+		<img src="https://example.com/${'i'.repeat(3000)}.jpg" />
+	</body></html>`;
+}
+
+describe('PaniniScraperService com HTML hostil e fixtures reais', () => {
+	beforeEach(() => {
+		jest.clearAllMocks();
+	});
+
+	it('C2524 HTML hostil devolve produto saneado e avisa por campo', async () => {
+		mockGet(hostileHtml());
+		const logger = spyLogger();
+		const service = new PaniniScraperService(undefined, logger);
+
+		const product = await service.scrapeProduct('https://panini.com.br/hostil');
+
+		expect(product.title.length).toBeLessThanOrEqual(300);
+		expect(product.title.length).toBe(300);
+		expect(product.imageUrl).toBe('');
+		expect(Number.isFinite(product.currentPrice)).toBe(true);
+		expect(product.currentPrice).toBe(43.9);
+		expect(product.format).toBe('Formato não especificado');
+		expect(product.contributors).toEqual([]);
+		const fields = warnedFields(logger);
+		expect(fields).toEqual(expect.arrayContaining(['title', 'format', 'contributors', 'imageUrl', 'price']));
+		for (const call of logger.warn.mock.calls) {
+			expect(JSON.stringify(call)).not.toContain('TTTTTTTTTTTTTTTT');
+		}
+	});
+
+	it('C2525 logger customizado recebe os warns e o consoleLogger nao', async () => {
+		mockGet(hostileHtml());
+		const logger = spyLogger();
+		const consoleWarn = jest.spyOn(console, 'warn').mockImplementation(() => undefined);
+
+		try {
+			await scrapePaniniProduct('https://panini.com.br/hostil', undefined, logger);
+
+			expect(logger.warn).toHaveBeenCalled();
+			expect(warnedFields(logger)).toContain('title');
+			expect(consoleWarn).not.toHaveBeenCalled();
+		} finally {
+			consoleWarn.mockRestore();
+		}
+	});
+
+	it.each(FIXTURES)('C2526 fixture %s retorna o mesmo Product de antes, sem warn', async fixture => {
+		const html = fs.readFileSync(path.join(__dirname, '..', 'fixtures', fixture), 'utf-8');
+		mockGet(html);
+		const logger = spyLogger();
+		const service = new PaniniScraperService(undefined, logger);
+
+		const product = await service.scrapeProduct(`https://panini.com.br/${fixture}`);
+
+		expect(logger.warn).not.toHaveBeenCalled();
+		expect({
+			title: product.title,
+			fullPrice: product.fullPrice,
+			currentPrice: product.currentPrice,
+			isPreOrder: product.isPreOrder,
+			inStock: product.inStock,
+			imageUrl: product.imageUrl,
+			format: product.format,
+			contributors: product.contributors
+		}).toEqual(EXPECTED[fixture]);
+	});
+});
+
+const IMG = 'https://d14d9vp3wdof84.cloudfront.net/image/589816272436/';
+
+const EXPECTED: Record<string, unknown> = {
+	'panini-em-estoque.html': {
+		title: 'Naruto Gold Vol. 45',
+		fullPrice: 43.9,
+		currentPrice: 43.9,
+		isPreOrder: false,
+		inStock: true,
+		imageUrl: `${IMG}image_a3ken9a5p517lbkmme88i8kc2c/-S265-FWEBP`,
+		format: 'Capa Cartão',
+		contributors: ['Masashi Kishimoto']
+	},
+	'panini-esgotado.html': {
+		title: 'Guerras Secretas (Marvel Essenciais)',
+		fullPrice: 154.9,
+		currentPrice: 154.9,
+		isPreOrder: false,
+		inStock: false,
+		imageUrl: `${IMG}image_lasisff5mt5v9d44othui3hi69/-S265-FWEBP`,
+		format: 'Capa dura',
+		contributors: ['Bob Layton', 'Jim Shooter', 'Mike Zeck']
+	},
+	'panini-pre-venda.html': {
+		title: 'A Saga Dos X-Men Vol. 11',
+		fullPrice: 47.9,
+		currentPrice: 47.9,
+		isPreOrder: true,
+		inStock: true,
+		imageUrl: `${IMG}image_u968glkbgd3q39c7pvh62fhs0m/-S265-FWEBP`,
+		format: 'Capa Cartão',
+		contributors: ['Arthur Adams', 'Chris Claremont', 'Dave Cockrum', 'John Byrne']
+	},
+	'panini-falso-positivo.html': {
+		title: 'Ultimate X-Men Vol. 3',
+		fullPrice: 47.9,
+		currentPrice: 47.9,
+		isPreOrder: false,
+		inStock: true,
+		imageUrl: `${IMG}image_94bm5tmpnd3l76205b3thmrv5g/-S265-FWEBP`,
+		format: 'Capa Cartão',
+		contributors: ['Peach Momoko']
+	},
+	'panini-falso-positivo-2.html': {
+		title: 'Solo Leveling Novel 05',
+		fullPrice: 74.9,
+		currentPrice: 74.9,
+		isPreOrder: false,
+		inStock: true,
+		imageUrl: `${IMG}image_bebvfpau7d0gdbp62m7ifhrh4p/-S265-FWEBP`,
+		format: 'Capa Cartão',
+		contributors: ['Chugong']
+	}
+};
