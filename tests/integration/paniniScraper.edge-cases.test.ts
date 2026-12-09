@@ -383,7 +383,7 @@ describe('PaniniScraperService Edge Cases', () => {
                         <body>
                             <h1>Stock Test</h1>
                             <div class="price">R$ 25,00</div>
-                            <div class="status">Status: ${stockText}</div>
+                            <div class="product-info-main"><div class="product-info-stock-sku"><div class="stock unavailable"><span>Status: ${stockText}</span></div></div></div>
                             <img src="/test.jpg" />
                         </body>
                     </html>

@@ -103,7 +103,7 @@ describe('PaniniScraperService Integration', () => {
             <body>
                 <h1>X-Force Collection</h1>
                 <div class="price">R$ 45,00</div>
-                <div>Produto indisponível</div>
+                <div class="product-info-main"><div class="product-info-stock-sku"><div class="stock unavailable"><span>Produto indisponível</span></div></div></div>
                 <img src="/images/xforce.jpg" />
             </body>
         </html>
@@ -460,7 +460,7 @@ describe('PaniniScraperService Integration', () => {
           <body>
             <h1>Produto Esgotado</h1>
             <div class="price">R$ 29,90</div>
-            <div class="availability">Produto esgotado</div>
+            <div class="product-info-main"><div class="product-info-stock-sku"><div class="stock unavailable"><span>Produto esgotado</span></div></div></div>
           </body>
         </html>
       `;
