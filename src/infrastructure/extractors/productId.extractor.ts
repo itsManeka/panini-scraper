@@ -1,5 +1,10 @@
 import * as cheerio from 'cheerio';
 
+/** Remove o rotulo "Referência" (com ou sem acento, com ou sem dois pontos) do inicio do texto. */
+function stripReferenceLabel(text: string): string {
+	return text.replace(/^\s*refer[êe]ncia\s*:?/i, '').trim();
+}
+
 /**
  * Extracts or generates a product ID (Reference/SKU)
  * Looks for the "Referência" field in the product details table
@@ -14,9 +19,10 @@ export function extractProductId($: cheerio.CheerioAPI, url: string): string {
 		}
 	}
 
-	// Fallback 1: Try to find product ID in various places
+	// Fallback 1: seletores estruturados de SKU. `[data-product-id]` nao entra: o Magento guarda ali o id
+	// numerico do produto, que nao e a referencia (PK do GibiPromo). O texto de `.sku` vem com o rotulo
+	// "Referência  <SKU>", tirado por stripReferenceLabel.
 	const idSelectors = [
-		'[data-product-id]',
 		'[data-sku]',
 		'.product-sku',
 		'.sku',
@@ -27,9 +33,8 @@ export function extractProductId($: cheerio.CheerioAPI, url: string): string {
 
 	for (const selector of idSelectors) {
 		const element = $(selector).first();
-		const id = element.attr('data-product-id') ||
-			element.attr('data-sku') ||
-			element.text().trim();
+		const id = element.attr('data-sku') ||
+			stripReferenceLabel(element.text());
 
 		if (id) {
 			return id;

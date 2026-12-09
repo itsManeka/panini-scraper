@@ -63,4 +63,36 @@ describe('extractProductId (sem leitura do texto do body)', () => {
 
 		expect(extractProductId($, 'https://panini.com.br/')).toBe(`panini-${mockDate}`);
 	});
+
+	it('C2457 sem celula primaria: [data-product-id="427475"] e .sku "Referência  AMAXR045R2" -> AMAXR045R2 (nao 427475, nem o texto com rotulo)', () => {
+		const $ = cheerio.load(`<html><body>
+			<div class="product-info-main">
+				<div data-product-id="427475">Produto</div>
+				<div class="sku">Referência  AMAXR045R2</div>
+			</div>
+		</body></html>`);
+
+		expect(extractProductId($, 'https://panini.com.br/produto-sem-celula')).toBe('AMAXR045R2');
+	});
+
+	it('C2458 [data-sku] e .product-sku existentes seguem devolvendo o valor', () => {
+		const comDataSku = cheerio.load('<html><body><div class="product-info" data-sku="SKU987XYZ">Info</div></body></html>');
+		const comProductSku = cheerio.load('<html><body><span class="product-sku">PSKU55</span></body></html>');
+
+		expect(extractProductId(comDataSku, 'https://panini.com.br/x')).toBe('SKU987XYZ');
+		expect(extractProductId(comProductSku, 'https://panini.com.br/x')).toBe('PSKU55');
+	});
+
+	it.each([
+		['panini-em-estoque.html', 'AMAXR045R2'],
+		['panini-esgotado.html', 'AGUSS001'],
+		['panini-pre-venda.html', 'ASAXM011R'],
+		['panini-falso-positivo.html', 'AULXM003'],
+		['panini-falso-positivo-2.html', 'ASOLN005']
+	])('fixture %s sem celula primaria (td removida em memoria) -> %s pelo .sku sem rotulo', (name, expected) => {
+		const $ = loadFixture(name);
+		$('td[data-th="Referência"]').remove();
+
+		expect(extractProductId($, 'https://panini.com.br/produto-teste')).toBe(expected);
+	});
 });
