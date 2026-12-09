@@ -1,4 +1,5 @@
 // Domain exports
+export { Logger } from './logger';
 export { Product, ProductEntity } from './product.entity';
 export {
     ProductRepository,

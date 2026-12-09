@@ -1,4 +1,17 @@
 import * as cheerio from 'cheerio';
+import { Logger } from '../../domain/logger';
+import { consoleLogger } from '../logger';
+
+/** Teto de tamanho do id (SKU real ate 10 chars, slug real ate ~34). */
+const MAX_ID_LENGTH = 64;
+
+/** Primeiro char alfanumerico; depois letras, digitos, `_` e `-`. */
+const ID_FORMAT = /^[A-Za-z0-9][A-Za-z0-9_-]*$/;
+
+/** Quantos chars do id aparecem no log (nunca o id inteiro). */
+const LOG_PREFIX_LENGTH = 8;
+
+type IdSource = 'primario' | 'data-sku' | 'sku-text' | 'tabela' | 'url';
 
 /** Remove o rotulo "Referência" (com ou sem acento, com ou sem dois pontos) do inicio do texto. */
 function stripReferenceLabel(text: string): string {
@@ -6,16 +19,38 @@ function stripReferenceLabel(text: string): string {
 }
 
 /**
- * Extracts or generates a product ID (Reference/SKU)
- * Looks for the "Referência" field in the product details table
+ * Valida o candidato a id (formato e tamanho). Vazio/ausente devolve null sem log;
+ * candidato invalido devolve null e registra 1 warn com fonte, tamanho e prefixo curto.
  */
-export function extractProductId($: cheerio.CheerioAPI, url: string): string {
+function acceptId(candidate: string | undefined, source: IdSource, logger: Logger): string | null {
+	if (!candidate) {
+		return null;
+	}
+
+	if (candidate.length <= MAX_ID_LENGTH && ID_FORMAT.test(candidate)) {
+		return candidate;
+	}
+
+	logger.warn('Id de produto descartado: formato ou tamanho invalido', {
+		source,
+		length: candidate.length,
+		prefix: candidate.slice(0, LOG_PREFIX_LENGTH)
+	});
+	return null;
+}
+
+/**
+ * Extracts or generates a product ID (Reference/SKU)
+ * Looks for the "Referência" field in the product details table.
+ * Every candidate is validated (format + max length); an invalid one is logged and the chain moves on.
+ */
+export function extractProductId($: cheerio.CheerioAPI, url: string, logger: Logger = consoleLogger): string {
 	// Primary method: Try to find reference in the product details table using data-th attribute
 	const referenceCell = $('td[data-th="Referência"]');
 	if (referenceCell.length > 0) {
-		const reference = referenceCell.text().trim();
-		if (reference && reference.length > 0) {
-			return reference;
+		const primary = acceptId(referenceCell.text().trim(), 'primario', logger);
+		if (primary) {
+			return primary;
 		}
 	}
 
@@ -33,8 +68,12 @@ export function extractProductId($: cheerio.CheerioAPI, url: string): string {
 
 	for (const selector of idSelectors) {
 		const element = $(selector).first();
-		const id = element.attr('data-sku') ||
-			stripReferenceLabel(element.text());
+		const dataSku = element.attr('data-sku');
+		// Com data-sku presente, so ele vale: o texto do elemento nao e id (evita aceitar texto solto
+		// quando o data-sku e invalido).
+		const id = dataSku
+			? acceptId(dataSku, 'data-sku', logger)
+			: acceptId(stripReferenceLabel(element.text()), 'sku-text', logger);
 
 		if (id) {
 			return id;
@@ -54,8 +93,8 @@ export function extractProductId($: cheerio.CheerioAPI, url: string): string {
 				(dataThValue.toLowerCase().includes('referência') ||
 					dataThValue.toLowerCase().includes('código') ||
 					dataThValue.toLowerCase().includes('sku'))) {
-				const value = cell.text().trim();
-				if (value && value.length > 0) {
+				const value = acceptId(cell.text().trim(), 'tabela', logger);
+				if (value) {
 					return value;
 				}
 			}
@@ -72,5 +111,5 @@ export function extractProductId($: cheerio.CheerioAPI, url: string): string {
 	// Remove query parameters and file extensions
 	const cleanId = lastPart.split('?')[0].split('.')[0];
 
-	return cleanId || `panini-${Date.now()}`;
+	return acceptId(cleanId, 'url', logger) ?? `panini-${Date.now()}`;
 }

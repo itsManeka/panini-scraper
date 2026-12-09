@@ -96,3 +96,160 @@ describe('extractProductId (sem leitura do texto do body)', () => {
 		expect(extractProductId($, 'https://panini.com.br/produto-teste')).toBe(expected);
 	});
 });
+
+describe('extractProductId (validacao de formato e tamanho do id)', () => {
+	const MOCK_NOW = 1640995200000;
+	const URL_OK = 'https://panini.com.br/slug-url';
+
+	function silentLogger(): { warn: jest.Mock } {
+		return { warn: jest.fn() };
+	}
+
+	function primaryHtml(value: string, extra = ''): cheerio.CheerioAPI {
+		return cheerio.load(`<html><body>${extra}<table><tr><td data-th="Referência">${value}</td></tr></table></body></html>`);
+	}
+
+	beforeEach(() => {
+		jest.spyOn(Date, 'now').mockReturnValue(MOCK_NOW);
+	});
+
+	afterEach(() => {
+		jest.restoreAllMocks();
+	});
+
+	it('C2474 primario com 65 chars -> descartado, cai no data-sku', () => {
+		const $ = primaryHtml('A'.repeat(65), '<div data-sku="FALL123">x</div>');
+
+		expect(extractProductId($, URL_OK, silentLogger())).toBe('FALL123');
+	});
+
+	it('C2475 .sku com texto > teto (apos strip do rotulo) -> descartado, cai na URL', () => {
+		const $ = cheerio.load(`<html><body><div class="sku">Referência  ${'B'.repeat(65)}</div></body></html>`);
+
+		expect(extractProductId($, URL_OK, silentLogger())).toBe('slug-url');
+	});
+
+	it('C2476 data-sku > teto -> descartado, cai no .sku seguinte', () => {
+		const $ = cheerio.load(`<html><body><div data-sku="${'C'.repeat(65)}">x</div><div class="sku">Referência  SKU2</div></body></html>`);
+
+		expect(extractProductId($, URL_OK, silentLogger())).toBe('SKU2');
+	});
+
+	it('C2477 tabela do Fallback 2 com valor > teto -> descartada, cai na URL', () => {
+		const $ = cheerio.load(`<html><body><table class="additional-attributes"><tr><td data-th="Código">${'D'.repeat(65)}</td></tr></table></body></html>`);
+
+		expect(extractProductId($, URL_OK, silentLogger())).toBe('slug-url');
+	});
+
+	it('C2478 slug da URL > teto -> panini-<Date.now mockado>', () => {
+		const $ = cheerio.load('<html><body></body></html>');
+
+		expect(extractProductId($, `https://panini.com.br/${'e'.repeat(65)}`, silentLogger())).toBe(`panini-${MOCK_NOW}`);
+	});
+
+	it('C2479 primario com espaco interno ("AB CD") -> descartado, cai no data-sku', () => {
+		const $ = primaryHtml('AB CD', '<div data-sku="OK1">x</div>');
+
+		expect(extractProductId($, URL_OK, silentLogger())).toBe('OK1');
+	});
+
+	it('C2480 data-sku com "<" (A<script>) -> descartado, cai na URL', () => {
+		const $ = cheerio.load('<html><body><div data-sku="A<script>">x</div></body></html>');
+
+		expect(extractProductId($, URL_OK, silentLogger())).toBe('slug-url');
+	});
+
+	it('C2481 tabela do Fallback 2 com "/" (AB/CD) -> descartada, cai na URL', () => {
+		const $ = cheerio.load('<html><body><table class="additional-attributes"><tr><td data-th="Código">AB/CD</td></tr></table></body></html>');
+
+		expect(extractProductId($, URL_OK, silentLogger())).toBe('slug-url');
+	});
+
+	it('C2482 .sku com aspas (A"B) -> descartado, cai na URL', () => {
+		const $ = cheerio.load('<html><body><div class="sku">A"B</div></body></html>');
+
+		expect(extractProductId($, URL_OK, silentLogger())).toBe('slug-url');
+	});
+
+	it('C2483 primario com Unicode (ÁBC123) -> descartado, cai no data-sku', () => {
+		const $ = primaryHtml('ÁBC123', '<div data-sku="OK2">x</div>');
+
+		expect(extractProductId($, URL_OK, silentLogger())).toBe('OK2');
+	});
+
+	it('C2484 borda: id valido com exatamente 64 chars no primario -> aceito integralmente', () => {
+		const id = 'F'.repeat(64);
+		const $ = primaryHtml(id);
+
+		expect(extractProductId($, URL_OK, silentLogger())).toBe(id);
+	});
+
+	it('C2485 id iniciando com "-" ou "_" -> descartado (primeiro char alfanumerico)', () => {
+		const hifen = primaryHtml('-ABC', '<div data-sku="OK3">x</div>');
+		const sublinhado = primaryHtml('_ABC', '<div data-sku="OK4">x</div>');
+
+		expect(extractProductId(hifen, URL_OK, silentLogger())).toBe('OK3');
+		expect(extractProductId(sublinhado, URL_OK, silentLogger())).toBe('OK4');
+	});
+
+	it('C2486 slug de URL com caractere invalido (%20) e demais passos vazios -> panini-<Date.now mockado>, nunca o slug', () => {
+		const $ = cheerio.load('<html><body></body></html>');
+
+		expect(extractProductId($, 'https://panini.com.br/slug%20x', silentLogger())).toBe(`panini-${MOCK_NOW}`);
+	});
+
+	it('C2496 id descartado (65 chars no primario) -> 1 warn com fonte primario e tamanho 65 em meta', () => {
+		const logger = silentLogger();
+		const $ = primaryHtml('A'.repeat(65), '<div data-sku="FALL123">x</div>');
+
+		extractProductId($, URL_OK, logger);
+
+		expect(logger.warn).toHaveBeenCalledTimes(1);
+		expect(logger.warn.mock.calls[0][1]).toMatchObject({ source: 'primario', length: 65 });
+	});
+
+	it('C2497 id invalido por formato (A<script> no data-sku) -> 1 warn com fonte data-sku e a cadeia segue', () => {
+		const logger = silentLogger();
+		const $ = cheerio.load('<html><body><div data-sku="A<script>">x</div></body></html>');
+
+		const id = extractProductId($, URL_OK, logger);
+
+		expect(id).toBe('slug-url');
+		expect(logger.warn).toHaveBeenCalledTimes(1);
+		expect(logger.warn.mock.calls[0][1]).toMatchObject({ source: 'data-sku' });
+	});
+
+	it('C2498 id valido (AMAXR045R2 e 64 chars) -> logger sem nenhum warn', () => {
+		const logger = silentLogger();
+
+		extractProductId(loadFixture('panini-em-estoque.html'), URL_OK, logger);
+		extractProductId(primaryHtml('G'.repeat(64)), URL_OK, logger);
+
+		expect(logger.warn).toHaveBeenCalledTimes(0);
+	});
+
+	it('C2499 id de 5000 chars -> nenhum argumento do warn contem o id inteiro; prefixo <= 8 chars', () => {
+		const logger = silentLogger();
+		const id = `Z${'a'.repeat(4999)}`;
+		const $ = primaryHtml(id);
+
+		extractProductId($, URL_OK, logger);
+
+		expect(logger.warn).toHaveBeenCalledTimes(1);
+		const serializado = JSON.stringify(logger.warn.mock.calls[0]);
+		expect(serializado).not.toContain(id);
+		expect((logger.warn.mock.calls[0][1] as { prefix: string }).prefix.length).toBeLessThanOrEqual(8);
+		expect((logger.warn.mock.calls[0][1] as { length: number }).length).toBe(5000);
+	});
+
+	it('C2500 slug da URL invalido -> warn com fonte url e retorno panini-<Date.now mockado>', () => {
+		const logger = silentLogger();
+		const $ = cheerio.load('<html><body></body></html>');
+
+		const id = extractProductId($, 'https://panini.com.br/slug%20x', logger);
+
+		expect(id).toBe(`panini-${MOCK_NOW}`);
+		expect(logger.warn).toHaveBeenCalledTimes(1);
+		expect(logger.warn.mock.calls[0][1]).toMatchObject({ source: 'url' });
+	});
+});

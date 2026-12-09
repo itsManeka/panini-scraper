@@ -6,6 +6,8 @@ import {
 	ProductScrapingError,
 	InvalidUrlError
 } from '../domain/product.repository';
+import { Logger } from '../domain/logger';
+import { consoleLogger } from './logger';
 import { HttpClient } from './httpClient';
 import { extractTitle } from './extractors/title.extractor';
 import { extractPrices } from './extractors/price.extractor';
@@ -22,8 +24,11 @@ import { extractProductId } from './extractors/productId.extractor';
 export class PaniniScraperService implements ProductRepository {
 	private readonly httpClient: HttpClient;
 
-	constructor(config?: HttpConfig) {
+	private readonly logger: Logger;
+
+	constructor(config?: HttpConfig, logger: Logger = consoleLogger) {
 		this.httpClient = new HttpClient(config);
+		this.logger = logger;
 	}
 
 	/**
@@ -47,7 +52,7 @@ export class PaniniScraperService implements ProductRepository {
 			const imageUrl = extractImageUrl($);
 			const format = extractFormat($);
 			const contributors = extractContributors($);
-			const id = extractProductId($, url);
+			const id = extractProductId($, url, this.logger);
 
 			const product = new ProductEntity(
 				title,

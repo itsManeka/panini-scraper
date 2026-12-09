@@ -20,7 +20,7 @@ export * from './infrastructure';
 // Convenience functions for direct usage
 import { ScrapeProductUseCase } from './usecases';
 import { PaniniScraperService } from './infrastructure';
-import { HttpConfig, Product, BatchScrapeResult } from './domain';
+import { HttpConfig, Product, BatchScrapeResult, Logger } from './domain';
 
 /**
  * Scrapes product information from a Panini Brasil product page.
@@ -73,8 +73,8 @@ import { HttpConfig, Product, BatchScrapeResult } from './domain';
  * }
  * ```
  */
-export async function scrapePaniniProduct(url: string, config?: HttpConfig): Promise<Product> {
-    const scraperService = new PaniniScraperService(config);
+export async function scrapePaniniProduct(url: string, config?: HttpConfig, logger?: Logger): Promise<Product> {
+    const scraperService = new PaniniScraperService(config, logger);
     const useCase = new ScrapeProductUseCase(scraperService);
 
     return await useCase.execute(url);
@@ -124,8 +124,8 @@ export async function scrapePaniniProduct(url: string, config?: HttpConfig): Pro
  * );
  * ```
  */
-export async function scrapePaniniProducts(urls: string[], config?: HttpConfig): Promise<BatchScrapeResult> {
-    const scraperService = new PaniniScraperService(config);
+export async function scrapePaniniProducts(urls: string[], config?: HttpConfig, logger?: Logger): Promise<BatchScrapeResult> {
+    const scraperService = new PaniniScraperService(config, logger);
     const useCase = new ScrapeProductUseCase(scraperService);
 
     return await useCase.executeMany(urls);
@@ -180,8 +180,8 @@ export async function scrapePaniniProducts(urls: string[], config?: HttpConfig):
  * const product = await scraper('https://panini.com.br/spider-man');
  * ```
  */
-export function createPaniniScraper(config?: HttpConfig): (url: string) => Promise<Product> {
-    const scraperService = new PaniniScraperService(config);
+export function createPaniniScraper(config?: HttpConfig, logger?: Logger): (url: string) => Promise<Product> {
+    const scraperService = new PaniniScraperService(config, logger);
     const useCase = new ScrapeProductUseCase(scraperService);
 
     return async (url: string) => await useCase.execute(url);
