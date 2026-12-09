@@ -1,4 +1,5 @@
 import * as cheerio from 'cheerio';
+import { Logger } from '../../domain/logger';
 
 function findProduct(node: unknown): Record<string, unknown> | null {
 	if (Array.isArray(node)) {
@@ -28,18 +29,36 @@ function findProduct(node: unknown): Record<string, unknown> | null {
  */
 const MAX_BLOCK_BYTES = 256 * 1024;
 
+/** Orcamento por chamada: no maximo 10 blocos lidos (parseados) e 1 MB somados. Constantes internas. */
+const MAX_BLOCKS = 10;
+const MAX_TOTAL_BYTES = 1024 * 1024;
+
 /**
- * Nos `script[type="application/ld+json"]` da pagina, devolve o `offers[].availability` (string) de cada
+ * Nos `script[type="application/ld+json"]` da pagina, devolve o `offers[].availability` de cada
  * `Product`, um array por bloco com Product. A pagina traz varios blocos (nem todos Product, e um pode vir
- * malformado ou acima de `MAX_BLOCK_BYTES`): cada um e lido isolado, sem lancar.
+ * malformado ou acima de `MAX_BLOCK_BYTES`): cada um e lido isolado, sem lancar. Estourado o orcamento
+ * (`MAX_BLOCKS` blocos ou `MAX_TOTAL_BYTES` somados), os blocos restantes sao ignorados com 1 warn.
  */
-export function readProductAvailabilities($: cheerio.CheerioAPI): unknown[][] {
+export function readProductAvailabilities($: cheerio.CheerioAPI, logger?: Logger): unknown[][] {
 	const result: unknown[][] = [];
+	let blocksRead = 0;
+	let bytesRead = 0;
 	for (const script of $('script[type="application/ld+json"]').toArray()) {
 		const text = $(script).html() ?? '';
-		if (Buffer.byteLength(text, 'utf8') > MAX_BLOCK_BYTES) {
+		const bytes = Buffer.byteLength(text, 'utf8');
+		if (bytes > MAX_BLOCK_BYTES) {
 			continue;
 		}
+		if (blocksRead >= MAX_BLOCKS || bytesRead + bytes > MAX_TOTAL_BYTES) {
+			logger?.warn('Orcamento de blocos JSON-LD estourado; blocos restantes ignorados', {
+				field: 'jsonLd',
+				blocksRead,
+				bytesRead
+			});
+			break;
+		}
+		blocksRead += 1;
+		bytesRead += bytes;
 		let data: unknown;
 		try {
 			data = JSON.parse(text);

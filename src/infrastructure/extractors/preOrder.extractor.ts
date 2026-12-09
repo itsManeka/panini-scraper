@@ -1,4 +1,5 @@
 import * as cheerio from 'cheerio';
+import { Logger } from '../../domain/logger';
 import { readProductAvailabilities } from './jsonLdProduct';
 
 /**
@@ -17,8 +18,8 @@ function hasVisiblePresaleLabel($: cheerio.CheerioAPI): boolean {
 }
 
 /** Sinal 2: JSON-LD `Product` com `offers.availability` PreOrder. */
-function hasPreOrderJsonLd($: cheerio.CheerioAPI): boolean {
-	return readProductAvailabilities($).some(availabilities =>
+function hasPreOrderJsonLd($: cheerio.CheerioAPI, logger?: Logger): boolean {
+	return readProductAvailabilities($, logger).some(availabilities =>
 		availabilities.some(value => typeof value === 'string' && value.toLowerCase().includes('preorder'))
 	);
 }
@@ -27,6 +28,6 @@ function hasPreOrderJsonLd($: cheerio.CheerioAPI): boolean {
  * Determines if the product is available for pre-order.
  * Label de pre-venda visivel ou JSON-LD PreOrder. Nao le texto solto do body nem classes sem seletor real.
  */
-export function extractPreOrderStatus($: cheerio.CheerioAPI): boolean {
-	return hasVisiblePresaleLabel($) || hasPreOrderJsonLd($);
+export function extractPreOrderStatus($: cheerio.CheerioAPI, logger?: Logger): boolean {
+	return hasVisiblePresaleLabel($) || hasPreOrderJsonLd($, logger);
 }

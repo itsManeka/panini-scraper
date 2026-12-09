@@ -1,11 +1,32 @@
 import * as cheerio from 'cheerio';
+import { Logger } from '../../domain/logger';
+import { consoleLogger } from '../logger';
+import { warnDiscarded } from './fieldGuard';
 
 const PANINI_BASE_URL = 'https://panini.com.br';
+
+/** Teto de uma URL de imagem aceita (medido: max real 101 chars). */
+const MAX_IMAGE_URL_LENGTH = 2048;
+/** Teto de bytes de um `<script>` analisado (medido: real ~1 KB); maior que isso e ignorado. */
+const MAX_SCRIPT_LENGTH = 64 * 1024;
+/** Orcamento total de bytes de `<script>` analisados por pagina. */
+const MAX_SCRIPTS_TOTAL_LENGTH = 256 * 1024;
+
+/**
+ * Aceita o candidato so se couber no teto e usar http(s); senao avisa (sem o valor inteiro) e devolve false.
+ */
+function isAcceptableImage(src: string, logger: Logger): boolean {
+	if (src.length > MAX_IMAGE_URL_LENGTH || !/^https?:\/\//i.test(src)) {
+		warnDiscarded(logger, 'imageUrl', src);
+		return false;
+	}
+	return true;
+}
 
 /**
  * Extracts the main product image URL
  */
-export function extractImageUrl($: cheerio.CheerioAPI): string {
+export function extractImageUrl($: cheerio.CheerioAPI, logger: Logger = consoleLogger): string {
 	// First, look for external image sources that are not placeholders
 	const externalImageSources = [
 		'img[src*="cloudfront"]',
@@ -23,7 +44,7 @@ export function extractImageUrl($: cheerio.CheerioAPI): string {
 			img.attr('data-original') ||
 			'';
 
-		if (src && !isPlaceholderImage(src)) {
+		if (src && !isPlaceholderImage(src) && isAcceptableImage(src, logger)) {
 			return src;
 		}
 	}
@@ -40,7 +61,7 @@ export function extractImageUrl($: cheerio.CheerioAPI): string {
 		];
 
 		for (const src of srcAttributes) {
-			if (src && (src.includes('cloudfront') || src.includes('amazonaws.com')) && !isPlaceholderImage(src)) {
+			if (src && (src.includes('cloudfront') || src.includes('amazonaws.com')) && !isPlaceholderImage(src) && isAcceptableImage(src, logger)) {
 				foundExternalImage = src;
 				return false; // Break out of each loop
 			}
@@ -52,7 +73,7 @@ export function extractImageUrl($: cheerio.CheerioAPI): string {
 	}
 
 	// Try to find real image URLs in JavaScript content
-	const constructedImageUrl = tryConstructImageUrl($);
+	const constructedImageUrl = tryConstructImageUrl($, logger);
 	if (constructedImageUrl) {
 		return constructedImageUrl;
 	}
@@ -87,7 +108,7 @@ export function extractImageUrl($: cheerio.CheerioAPI): string {
 			}
 			// Make sure it's a valid image URL and not a placeholder
 			if ((src.includes('.jpg') || src.includes('.jpeg') || src.includes('.png') || src.includes('.webp') || src.includes('cloudfront')) &&
-				!isPlaceholderImage(src)) {
+				!isPlaceholderImage(src) && isAcceptableImage(src, logger)) {
 				return src;
 			}
 		}
@@ -112,7 +133,7 @@ export function extractImageUrl($: cheerio.CheerioAPI): string {
 					src = PANINI_BASE_URL + src;
 				}
 				if ((src.includes('.jpg') || src.includes('.jpeg') || src.includes('.png') || src.includes('.webp') || src.includes('cloudfront')) &&
-					!isPlaceholderImage(src)) {
+					!isPlaceholderImage(src) && isAcceptableImage(src, logger)) {
 					return src;
 				}
 			}
@@ -141,7 +162,7 @@ export function extractImageUrl($: cheerio.CheerioAPI): string {
 
 					const absoluteSrc = src.startsWith('/') ? PANINI_BASE_URL + src : src;
 
-					if (!fallbackImage) {
+					if (!fallbackImage && isAcceptableImage(absoluteSrc, logger)) {
 						fallbackImage = absoluteSrc;
 					}
 				}
@@ -160,13 +181,23 @@ export function extractImageUrl($: cheerio.CheerioAPI): string {
 /**
  * Attempts to construct image URL based on page content and known patterns
  */
-function tryConstructImageUrl($: cheerio.CheerioAPI): string {
+function tryConstructImageUrl($: cheerio.CheerioAPI, logger: Logger): string {
 	// Look for specific patterns in scripts or data attributes that directly reference images
 	const scripts = $('script');
 	let foundImageReference = '';
+	let analyzedLength = 0;
 
 	scripts.each((_index, element) => {
 		const scriptContent = $(element).html() || '';
+
+		// Entrada hostil: script gigante e ignorado (as regexes abaixo eram quadraticas) e o total e limitado.
+		if (scriptContent.length > MAX_SCRIPT_LENGTH) {
+			return;
+		}
+		analyzedLength += scriptContent.length;
+		if (analyzedLength > MAX_SCRIPTS_TOTAL_LENGTH) {
+			return false; // Budget exhausted
+		}
 
 		// Look for JSON data with image URLs
 		try {
@@ -186,8 +217,11 @@ function tryConstructImageUrl($: cheerio.CheerioAPI): string {
 								const imageUrl = parsedJson[field];
 								if (!isPlaceholderImage(imageUrl) &&
 									(imageUrl.includes('http') || imageUrl.startsWith('/'))) {
-									foundImageReference = imageUrl.startsWith('/') ? PANINI_BASE_URL + imageUrl : imageUrl;
-									return false; // Break
+									const candidate = imageUrl.startsWith('/') ? PANINI_BASE_URL + imageUrl : imageUrl;
+									if (isAcceptableImage(candidate, logger)) {
+										foundImageReference = candidate;
+										return false; // Break
+									}
 								}
 							}
 						}
@@ -201,14 +235,15 @@ function tryConstructImageUrl($: cheerio.CheerioAPI): string {
 		}
 
 		// Look for CloudFront URLs in JavaScript - must be complete URLs
-		const cloudFrontMatch = scriptContent.match(/https:\/\/d[a-z0-9]+\.cloudfront\.net\/[^"'\s]+\.(jpg|jpeg|png|webp)/gi);
-		if (cloudFrontMatch && cloudFrontMatch.length > 0) {
-			foundImageReference = cloudFrontMatch[0];
+		const cloudFrontMatch = scriptContent.match(/https:\/\/d[a-z0-9]{1,64}\.cloudfront\.net\/[^"'\s]{1,2048}\.(jpg|jpeg|png|webp)/gi);
+		const cloudFrontImage = cloudFrontMatch?.find(url => isAcceptableImage(url, logger));
+		if (cloudFrontImage) {
+			foundImageReference = cloudFrontImage;
 			return false; // Break
 		}
 
 		// Look for other CDN image URLs
-		const cdnImageMatch = scriptContent.match(/https:\/\/[^"'\s]+\.(jpg|jpeg|png|webp)/gi);
+		const cdnImageMatch = scriptContent.match(/https:\/\/[^"'\s]{1,2048}\.(jpg|jpeg|png|webp)/gi);
 		if (cdnImageMatch && cdnImageMatch.length > 0) {
 			// Filter out placeholders and social media images
 			const validImages = cdnImageMatch.filter(url =>
@@ -217,8 +252,9 @@ function tryConstructImageUrl($: cheerio.CheerioAPI): string {
 				!url.includes('twitter.com') &&
 				!url.includes('instagram.com')
 			);
-			if (validImages.length > 0) {
-				foundImageReference = validImages[0];
+			const validImage = validImages.find(url => isAcceptableImage(url, logger));
+			if (validImage) {
+				foundImageReference = validImage;
 				return false; // Break
 			}
 		}

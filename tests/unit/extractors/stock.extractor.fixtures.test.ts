@@ -112,6 +112,39 @@ describe('extractStockStatus (escopado em .product-info-main)', () => {
 		expect(extractStockStatus($)).toBe(false);
 	});
 
+	it('C2522 availability de 1 MB, objeto ou array: nao lanca e retorna boolean estrito (default true)', () => {
+		const hostile = [
+			'x'.repeat(1024 * 1024),
+			{ a: 1 },
+			['https://schema.org/OutOfStock'],
+			null,
+			42
+		];
+
+		for (const availability of hostile) {
+			const $ = cheerio.load(
+				`<html><head><script type="application/ld+json">${JSON.stringify({
+					'@type': 'Product',
+					offers: { availability }
+				})}</script></head><body></body></html>`
+			);
+
+			expect(() => extractStockStatus($)).not.toThrow();
+			expect(typeof extractStockStatus($)).toBe('boolean');
+			expect(extractStockStatus($)).toBe(true);
+		}
+	});
+
+	it('C2519 30 blocos Product: o 11o em diante (OutOfStock) e ignorado e o warn vai ao logger', () => {
+		const logger = { warn: jest.fn() };
+		const inStock = ldJson(product('https://schema.org/InStock')).repeat(10);
+		const outOfStock = ldJson(product('https://schema.org/OutOfStock')).repeat(20);
+		const $ = cheerio.load(`<html><head>${inStock}${outOfStock}</head><body></body></html>`);
+
+		expect(extractStockStatus($, logger)).toBe(true);
+		expect(logger.warn).toHaveBeenCalledTimes(1);
+	});
+
 	it('C2433 #product-addtocart-button disabled em fixture em estoque nao altera o resultado -> true', () => {
 		const $ = loadFixture('panini-em-estoque.html');
 

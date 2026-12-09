@@ -59,6 +59,69 @@ describe('readProductAvailabilities (formas do JSON-LD)', () => {
 	});
 });
 
+describe('readProductAvailabilities (orcamento de 10 blocos e 1 MB por chamada)', () => {
+	it('C2519 30 blocos Product validos pequenos: so os 10 primeiros contam e ha 1 warn', () => {
+		const logger = { warn: jest.fn() };
+		const $ = pageRaw(Array.from({ length: 30 }, () => smallProduct('https://schema.org/InStock')));
+
+		const result = readProductAvailabilities($, logger);
+
+		expect(result.length).toBe(10);
+		expect(logger.warn).toHaveBeenCalledTimes(1);
+	});
+
+	it('C2519 10 blocos exatos: todos lidos e sem warn', () => {
+		const logger = { warn: jest.fn() };
+		const $ = pageRaw(Array.from({ length: 10 }, () => smallProduct('https://schema.org/InStock')));
+
+		expect(readProductAvailabilities($, logger).length).toBe(10);
+		expect(logger.warn).toHaveBeenCalledTimes(0);
+	});
+
+	it('C2520 5 blocos de 250 KB: o orcamento de 1 MB corta os blocos alem dele e ha 1 warn', () => {
+		const logger = { warn: jest.fn() };
+		const $ = pageRaw(Array.from({ length: 5 }, () => sizedProduct(250 * 1024, 'https://schema.org/InStock')));
+
+		const result = readProductAvailabilities($, logger);
+
+		expect(result.length).toBe(4);
+		expect(logger.warn).toHaveBeenCalledTimes(1);
+	});
+
+	it('sem logger o estouro do orcamento nao lanca', () => {
+		const $ = pageRaw(Array.from({ length: 30 }, () => smallProduct('https://schema.org/InStock')));
+
+		expect(() => readProductAvailabilities($)).not.toThrow();
+		expect(readProductAvailabilities($).length).toBe(10);
+	});
+
+	it('C2521 bloco de 256 KB + 1 byte e pulado antes do JSON.parse; bloco de exatamente 256 KB e lido', () => {
+		const parseSpy = jest.spyOn(JSON, 'parse');
+		const $ = pageRaw([
+			sizedProduct(MAX_BLOCK_BYTES + 1, 'https://schema.org/OutOfStock'),
+			sizedProduct(MAX_BLOCK_BYTES, 'https://schema.org/InStock'),
+		]);
+
+		const result = readProductAvailabilities($);
+		parseSpy.mockRestore();
+
+		expect(result).toEqual([['https://schema.org/InStock']]);
+		expect(parseSpy.mock.calls.some(call => typeof call[0] === 'string' && call[0].length > MAX_BLOCK_BYTES)).toBe(false);
+	});
+
+	it('C2522 availability de 1 MB, objeto ou array: nao lanca e entrega os valores crus ao consumidor', () => {
+		const huge = 'x'.repeat(1024 * 1024);
+		const $ = pageRaw([
+			JSON.stringify({ '@type': 'Product', offers: { availability: huge } }),
+			JSON.stringify({ '@type': 'Product', offers: { availability: { a: 1 } } }),
+			JSON.stringify({ '@type': 'Product', offers: { availability: ['https://schema.org/InStock'] } }),
+		]);
+
+		expect(() => readProductAvailabilities($)).not.toThrow();
+		expect(readProductAvailabilities($)).toEqual([[{ a: 1 }], [['https://schema.org/InStock']]]);
+	});
+});
+
 describe('readProductAvailabilities (teto de 256 KB por bloco)', () => {
 	afterEach(() => {
 		jest.restoreAllMocks();

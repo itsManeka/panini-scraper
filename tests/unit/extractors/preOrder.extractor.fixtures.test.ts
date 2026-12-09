@@ -92,6 +92,31 @@ describe('extractPreOrderStatus (span.infobase-label-presale visivel + JSON-LD P
 		expect(extractPreOrderStatus($)).toBe(true);
 	});
 
+	it('C2522 availability de 1 MB, objeto ou array: nao lanca e retorna boolean estrito false', () => {
+		const hostile = ['PreOrder'.repeat(128 * 1024), { a: 'PreOrder' }, ['https://schema.org/PreOrder'], null, 42];
+
+		for (const availability of hostile) {
+			const $ = cheerio.load(
+				`<html><head><script type="application/ld+json">${JSON.stringify({
+					'@type': 'Product',
+					offers: { availability }
+				})}</script></head><body></body></html>`
+			);
+
+			expect(() => extractPreOrderStatus($)).not.toThrow();
+			expect(typeof extractPreOrderStatus($)).toBe('boolean');
+		}
+	});
+
+	it('C2519 PreOrder so a partir do 11o bloco JSON-LD e ignorado (orcamento) -> false com 1 warn', () => {
+		const logger = { warn: jest.fn() };
+		const blocks = ldJson('https://schema.org/InStock').repeat(10) + ldJson('https://schema.org/PreOrder');
+		const $ = cheerio.load(`<html><head>${blocks}</head><body></body></html>`);
+
+		expect(extractPreOrderStatus($, logger)).toBe(false);
+		expect(logger.warn).toHaveBeenCalledTimes(1);
+	});
+
 	it('pagina vazia, sem label nem JSON-LD -> false', () => {
 		expect(extractPreOrderStatus(cheerio.load('<html><body></body></html>'))).toBe(false);
 	});

@@ -1,10 +1,21 @@
 import * as cheerio from 'cheerio';
 import { ProductNotFoundError } from '../../domain/product.repository';
+import { Logger } from '../../domain/logger';
+import { consoleLogger } from '../logger';
+import { warnDiscarded } from './fieldGuard';
+
+/** Maximo de chars do texto de preco lidos (apos trim). */
+const MAX_PRICE_TEXT_LENGTH = 64;
+/** Preco acima disto e descartado como lixo (D4). */
+const MAX_PRICE = 1_000_000;
 
 /**
  * Extracts product prices from the page
  */
-export function extractPrices($: cheerio.CheerioAPI): { fullPrice: number; currentPrice: number } {
+export function extractPrices(
+	$: cheerio.CheerioAPI,
+	logger: Logger = consoleLogger
+): { fullPrice: number; currentPrice: number } {
 	let fullPrice = 0;
 	let currentPrice = 0;
 
@@ -20,7 +31,7 @@ export function extractPrices($: cheerio.CheerioAPI): { fullPrice: number; curre
 
 	for (const selector of fullPriceSelectors) {
 		const priceText = $(selector).first().text();
-		const extracted = extractPriceFromText(priceText);
+		const extracted = extractPriceFromText(priceText, logger);
 		if (extracted > 0) {
 			fullPrice = extracted;
 			break;
@@ -41,7 +52,7 @@ export function extractPrices($: cheerio.CheerioAPI): { fullPrice: number; curre
 
 	for (const selector of currentPriceSelectors) {
 		const priceText = $(selector).first().text();
-		const extracted = extractPriceFromText(priceText);
+		const extracted = extractPriceFromText(priceText, logger);
 		if (extracted > 0) {
 			currentPrice = extracted;
 			break;
@@ -60,7 +71,7 @@ export function extractPrices($: cheerio.CheerioAPI): { fullPrice: number; curre
 
 		for (const selector of generalSelectors) {
 			const priceText = $(selector).first().text();
-			const extracted = extractPriceFromText(priceText);
+			const extracted = extractPriceFromText(priceText, logger);
 			if (extracted > 0) {
 				currentPrice = extracted;
 				break;
@@ -83,13 +94,22 @@ export function extractPrices($: cheerio.CheerioAPI): { fullPrice: number; curre
 /**
  * Extracts numeric price from text
  */
-function extractPriceFromText(text: string): number {
+function extractPriceFromText(text: string, logger: Logger): number {
 	if (!text) return 0;
 
+	// Le so o inicio do texto (apos trim): texto hostil gigante nunca chega ao regex inteiro
+	const bounded = text.trim().slice(0, MAX_PRICE_TEXT_LENGTH);
+
 	// Remove currency symbols and extract number
-	const priceMatch = text.match(/[\d.,]+/);
+	const priceMatch = bounded.match(/[\d.,]+/);
 	if (!priceMatch) return 0;
 
 	const priceString = priceMatch[0].replace(/\./g, '').replace(',', '.');
-	return parseFloat(priceString) || 0;
+	const value = parseFloat(priceString) || 0;
+
+	if (!Number.isFinite(value) || value > MAX_PRICE) {
+		warnDiscarded(logger, 'price', text.trim(), text.length);
+		return 0;
+	}
+	return value;
 }
