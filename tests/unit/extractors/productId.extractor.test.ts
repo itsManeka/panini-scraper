@@ -97,6 +97,50 @@ describe('extractProductId (sem leitura do texto do body)', () => {
 	});
 });
 
+describe('extractProductId (rotulos SKU e Codigo no .sku)', () => {
+	const URL_OK = 'https://panini.com.br/slug-url';
+
+	function skuHtml(text: string): cheerio.CheerioAPI {
+		return cheerio.load(`<html><body><div class="sku">${text}</div></body></html>`);
+	}
+
+	it('C2488 .sku "SKU: ABC123" -> "ABC123"', () => {
+		expect(extractProductId(skuHtml('SKU: ABC123'), URL_OK)).toBe('ABC123');
+	});
+
+	it('C2489 .sku "Código: ABC123" -> "ABC123"', () => {
+		expect(extractProductId(skuHtml('Código: ABC123'), URL_OK)).toBe('ABC123');
+	});
+
+	it('C2490 .sku "Codigo: ABC123" (sem acento) -> "ABC123"', () => {
+		expect(extractProductId(skuHtml('Codigo: ABC123'), URL_OK)).toBe('ABC123');
+	});
+
+	it('C2491 .sku "SKU 123" (espaco + digito) -> "123"', () => {
+		expect(extractProductId(skuHtml('SKU 123'), URL_OK)).toBe('123');
+	});
+
+	it('C2492 .sku "SKU123" (sem separador) -> "SKU123" intacto (nao "123")', () => {
+		expect(extractProductId(skuHtml('SKU123'), URL_OK)).toBe('SKU123');
+	});
+
+	it('C2493 .sku "Referência AMAXR045R2" -> "AMAXR045R2" (regressao; separador opcional preservado)', () => {
+		expect(extractProductId(skuHtml('Referência AMAXR045R2'), URL_OK)).toBe('AMAXR045R2');
+	});
+
+	it('C2494 .sku "SKU ABC" (espaco + letra) -> rotulo nao removido, descartado por conter espaco, cai na URL', () => {
+		const logger = { warn: jest.fn() };
+
+		expect(extractProductId(skuHtml('SKU ABC'), URL_OK, logger)).toBe('slug-url');
+		expect(logger.warn.mock.calls[0][1]).toMatchObject({ source: 'sku-text', prefix: 'SKU ABC' });
+	});
+
+	it('C2495 rotulo case-insensitive: .sku "sku: ABC123" e "CÓDIGO: ABC123" -> "ABC123"', () => {
+		expect(extractProductId(skuHtml('sku: ABC123'), URL_OK)).toBe('ABC123');
+		expect(extractProductId(skuHtml('CÓDIGO: ABC123'), URL_OK)).toBe('ABC123');
+	});
+});
+
 describe('extractProductId (validacao de formato e tamanho do id)', () => {
 	const MOCK_NOW = 1640995200000;
 	const URL_OK = 'https://panini.com.br/slug-url';

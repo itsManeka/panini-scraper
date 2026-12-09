@@ -13,9 +13,13 @@ const LOG_PREFIX_LENGTH = 8;
 
 type IdSource = 'primario' | 'data-sku' | 'sku-text' | 'tabela' | 'url';
 
-/** Remove o rotulo "Referência" (com ou sem acento, com ou sem dois pontos) do inicio do texto. */
+/**
+ * Remove um rotulo do inicio do texto. "Referência" (com ou sem acento) vale com separador opcional.
+ * "SKU" e "Código"/"Codigo" exigem separador: `:` (com espacos) ou espaco seguido de digito;
+ * sem separador ("SKU123") o texto fica intacto. Case-insensitive; um rotulo por chamada.
+ */
 function stripReferenceLabel(text: string): string {
-	return text.replace(/^\s*refer[êe]ncia\s*:?/i, '').trim();
+	return text.replace(/^\s*(?:refer[êe]ncia\s*:?|(?:sku|c[óo]digo)(?:\s*:|\s+(?=\d)))/i, '').trim();
 }
 
 /**
