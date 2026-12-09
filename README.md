@@ -512,14 +512,14 @@ We welcome contributions! Please see our contributing guidelines:
 ### How to Contribute
 
 1. **Fork** the repository
-2. **Create** a feature branch (`git checkout -b feature/amazing-feature`)
+2. **Create** a feature branch from `dev` (`git checkout -b feature/amazing-feature dev`)
 3. **Make** your changes following our coding standards
 4. **Add** tests for your changes
 5. **Run** the test suite (`npm test`)
 6. **Ensure** test coverage remains above 80%
-7. **Commit** your changes (`git commit -m 'Add amazing feature'`)
+7. **Commit** your changes using Conventional Commits (`git commit -m 'feat: add amazing feature'`); commitlint checks the message on commit
 8. **Push** to the branch (`git push origin feature/amazing-feature`)
-9. **Open** a Pull Request
+9. **Open** a Pull Request targeting `dev` (not `main`)
 
 ### Code Quality Standards
 
@@ -554,7 +554,9 @@ npm run build
 
 ### For Maintainers
 
-Releases are manual: bump `version` in `package.json` and add the entry to `CHANGELOG.md` in the same PR; merge to `main` publishes the new version through the `publish.yml` workflow (tag `v<version>` and GitHub Release are created after the publish).
+The version comes from the first `## [X.Y.Z]` heading in `CHANGELOG.md` (`## [Unreleased]` is ignored). `package.json` `version` must match it, or the publish job fails. Work branches start from `dev`; a release is a PR from `dev` to `main`, and merging it publishes the version through the `publish.yml` workflow. After the publish, the workflow creates the annotated tag `v<version>` on the released commit and the GitHub Release, with the CHANGELOG section as its notes. If the tag `v<version>` already exists on the same commit, the workflow skips the publish; on a different commit, it fails.
+
+Commits follow Conventional Commits; commitlint runs through husky and rejects messages that do not match. The commit type does not set the version.
 
 Publishing uses npm Trusted Publishing (OIDC), so no npm token is stored in GitHub. The package's Trusted Publisher on npmjs.com (Settings -> Trusted Publisher -> GitHub Actions) must match the workflow exactly:
 
@@ -563,10 +565,10 @@ Publishing uses npm Trusted Publishing (OIDC), so no npm token is stored in GitH
 - Workflow: `publish.yml`
 - Environment: `npm-publish` (GitHub Environment restricted to the `main` branch)
 
-If the publish succeeds but the tag or the GitHub Release step fails, re-running the workflow publishes nothing and creates neither. Create them by hand from the released commit:
+If the publish succeeds but the tag or the GitHub Release step fails, a re-run fails at the publish step (the version already exists on npm) and creates neither. Create them by hand from the released commit; once the tag is on that commit, later runs skip:
 
 ```bash
-git tag v<version> <commit>
+git tag -a v<version> <commit> -m "Release v<version>"
 git push origin v<version>
 gh release create v<version> --verify-tag --title "Release v<version>" --notes "<CHANGELOG entry>"
 ```
