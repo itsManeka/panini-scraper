@@ -1,5 +1,6 @@
 import * as cheerio from 'cheerio';
 import { Logger } from '../../domain/logger';
+import { consoleLogger } from '../logger';
 import { readProductAvailabilities } from './jsonLdProduct';
 
 type StockSignal = boolean | null;
@@ -52,7 +53,7 @@ function availabilityToSignal(value: unknown): StockSignal {
  * Sinal 2: JSON-LD `Product` -> `offers.availability`. A pagina traz varios blocos `ld+json`
  * (nem todos Product, e um pode vir malformado): cada um e lido isolado, sem lancar.
  */
-function readStockFromJsonLd($: cheerio.CheerioAPI, logger?: Logger): StockSignal {
+function readStockFromJsonLd($: cheerio.CheerioAPI, logger: Logger): StockSignal {
 	for (const availabilities of readProductAvailabilities($, logger)) {
 		const signals = availabilities.map(availabilityToSignal);
 		if (signals.includes(true)) {
@@ -70,7 +71,7 @@ function readStockFromJsonLd($: cheerio.CheerioAPI, logger?: Logger): StockSigna
  * Classes do bloco do produto primeiro, JSON-LD de produto depois; sem nenhum sinal, em estoque
  * (contrato antigo mantido). Nunca le o texto do `body`.
  */
-export function extractStockStatus($: cheerio.CheerioAPI, logger?: Logger): boolean {
+export function extractStockStatus($: cheerio.CheerioAPI, logger: Logger = consoleLogger): boolean {
 	const fromBlock = readStockFromProductBlock($);
 	if (fromBlock !== null) {
 		return fromBlock;

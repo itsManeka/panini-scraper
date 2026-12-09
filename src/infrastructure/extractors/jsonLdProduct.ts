@@ -1,5 +1,6 @@
 import * as cheerio from 'cheerio';
 import { Logger } from '../../domain/logger';
+import { consoleLogger } from '../logger';
 
 function findProduct(node: unknown): Record<string, unknown> | null {
 	if (Array.isArray(node)) {
@@ -38,8 +39,10 @@ const MAX_TOTAL_BYTES = 1024 * 1024;
  * `Product`, um array por bloco com Product. A pagina traz varios blocos (nem todos Product, e um pode vir
  * malformado ou acima de `MAX_BLOCK_BYTES`): cada um e lido isolado, sem lancar. Estourado o orcamento
  * (`MAX_BLOCKS` blocos ou `MAX_TOTAL_BYTES` somados), os blocos restantes sao ignorados com 1 warn.
+ * O orcamento vale por chamada: `extractStockStatus` e `extractPreOrderStatus` chamam cada um, entao uma pagina
+ * hostil custa ate 2x o orcamento de `JSON.parse` e gera ate 2 warns.
  */
-export function readProductAvailabilities($: cheerio.CheerioAPI, logger?: Logger): unknown[][] {
+export function readProductAvailabilities($: cheerio.CheerioAPI, logger: Logger = consoleLogger): unknown[][] {
 	const result: unknown[][] = [];
 	let blocksRead = 0;
 	let bytesRead = 0;
@@ -50,7 +53,7 @@ export function readProductAvailabilities($: cheerio.CheerioAPI, logger?: Logger
 			continue;
 		}
 		if (blocksRead >= MAX_BLOCKS || bytesRead + bytes > MAX_TOTAL_BYTES) {
-			logger?.warn('Orcamento de blocos JSON-LD estourado; blocos restantes ignorados', {
+			logger.warn('Orcamento de blocos JSON-LD estourado; blocos restantes ignorados', {
 				field: 'jsonLd',
 				blocksRead,
 				bytesRead

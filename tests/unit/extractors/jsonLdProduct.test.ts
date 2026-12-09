@@ -88,11 +88,17 @@ describe('readProductAvailabilities (orcamento de 10 blocos e 1 MB por chamada)'
 		expect(logger.warn).toHaveBeenCalledTimes(1);
 	});
 
-	it('sem logger o estouro do orcamento nao lanca', () => {
-		const $ = pageRaw(Array.from({ length: 30 }, () => smallProduct('https://schema.org/InStock')));
+	it('sem logger o estouro do orcamento nao lanca e avisa pelo logger padrao (console.warn)', () => {
+		const warnSpy = jest.spyOn(console, 'warn').mockImplementation(() => undefined);
+		try {
+			const $ = pageRaw(Array.from({ length: 30 }, () => smallProduct('https://schema.org/InStock')));
 
-		expect(() => readProductAvailabilities($)).not.toThrow();
-		expect(readProductAvailabilities($).length).toBe(10);
+			expect(readProductAvailabilities($).length).toBe(10);
+			expect(warnSpy).toHaveBeenCalledTimes(1);
+			expect(warnSpy.mock.calls[0][1]).toMatchObject({ field: 'jsonLd', blocksRead: 10 });
+		} finally {
+			warnSpy.mockRestore();
+		}
 	});
 
 	it('C2521 bloco de 256 KB + 1 byte e pulado antes do JSON.parse; bloco de exatamente 256 KB e lido', () => {

@@ -108,6 +108,7 @@ function extractPriceFromText(text: string, logger: Logger): number {
 	const value = parseFloat(priceString) || 0;
 
 	if (!Number.isFinite(value) || value > MAX_PRICE) {
+		// `length` e o comprimento real do texto (nao o corte de 64): diz no log o tamanho do que veio da pagina
 		warnDiscarded(logger, 'price', text.trim(), text.length);
 		return 0;
 	}

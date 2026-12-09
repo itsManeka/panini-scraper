@@ -437,11 +437,13 @@ Without an explicit User-Agent, each request attempt sends a different browser U
 
 Response bodies are capped at 5 MB by default (`maxContentLength`, also applied to the decompressed size of gzip responses). A larger response fails with `HTTP request failed` and is not retried. Invalid values (`NaN`, `Infinity`, zero, negative or non-numeric) fall back to the default; the cap cannot be disabled. JSON-LD blocks larger than 256 KB are skipped without being parsed.
 
-### Product id validation and logger
+### Field sanitization, product id validation and logger
+
+Scraped fields are sanitized against hostile or malformed pages: an over-long title is truncated to 300 characters; an over-long format, contributors block or name, more than 30 contributors, an implausible price (above 1,000,000 or not finite) and an image URL that is not absolute `http(s)` or exceeds 2048 characters are discarded, and the next candidate is tried. Image lookup skips `<script>` blocks above 64 KB and reads at most 256 KB of scripts per page; structured data (JSON-LD) reading is limited to 10 `Product` blocks and 1 MB per lookup.
 
 The product id (`id`) must be 1 to 64 characters, start with a letter or digit and contain only letters, digits, `-` and `_`. A candidate that breaks this rule is discarded and the next source is tried (reference cell, `data-sku`, `.sku` text, details table, then the URL slug); if none is valid, the id is `panini-<timestamp>`. The `.sku` text has its `Referência`, `SKU` or `Código` label removed first (`SKU` and `Código` only with `:` or a space followed by a digit, so `SKU123` stays as is).
 
-Each discarded id emits a warning through the optional `logger` argument of `scrapePaniniProduct`, `scrapePaniniProducts` and `createPaniniScraper` (default: `console.warn`). The warning carries the source, the length and at most 8 sanitized characters of the discarded value, never the whole value. Pass your own `Logger` to route it, or a no-op to silence it:
+Each discarded id or field value, skipped script and exhausted budget emits a warning through the optional `logger` argument of `scrapePaniniProduct`, `scrapePaniniProducts` and `createPaniniScraper` (default: `console.warn`). The warning carries the source or field, the length and at most 8 sanitized characters of the discarded value, never the whole value. Pass your own `Logger` to route it, or a no-op to silence it:
 
 ```typescript
 import { createPaniniScraper, Logger } from 'panini-scraper';

@@ -17,13 +17,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Changed
 
 - The product id is validated at every source (1 to 64 characters, letters, digits, `-` and `_`, starting with a letter or digit). An invalid candidate is discarded with a warning and the next source is tried, down to the URL slug and then `panini-<timestamp>`. The `.sku` text also has `SKU:` and `Código:` labels removed.
-
-- Scraped fields are now sanitized against hostile or malformed pages. An over-long title is truncated to 300 characters; an over-long format, a contributors block or name, a list of more than 30 contributors, an implausible price text (more than 1,000,000 or not finite) and an image URL that is not `http(s)` (including protocol-relative `//...`, `javascript:` and `data:`) or has more than 2048 characters are discarded with a warning and the next candidate is tried. Warnings go to the optional `logger` and carry only the field name, the length and a sanitized prefix of the value.
+- Scraped fields are now sanitized against hostile or malformed pages. An over-long title is truncated to 300 characters; an over-long format, a contributors block or name, a list of more than 30 contributors, an implausible price text (more than 1,000,000 or not finite) and an image URL that is not `http(s)` (including protocol-relative `//...`, relative paths without a leading `/`, `javascript:` and `data:`) or has more than 2048 characters are discarded with a warning and the next candidate is tried. Warnings go to the optional `logger` and carry only the field name, the length and a sanitized prefix of the value.
 - Structured data (JSON-LD) reading is bounded: at most 10 `Product` blocks and 1 MB in total are read per page, and non-string `availability` values are ignored.
 
 ### Security
 
-- Image extraction no longer backtracks on very large `<script>` blocks (a 5 MB script with repeated `https://` could block the process for tens of seconds). Scripts above 64 KB are skipped for image lookup.
+- Image extraction no longer backtracks on very large `<script>` blocks (a 5 MB script with repeated `https://` could block the process for tens of seconds). Scripts above 64 KB are skipped for image lookup, at most 256 KB of scripts are read per page, and each skip is logged as a warning.
 
 ### Fixed
 
