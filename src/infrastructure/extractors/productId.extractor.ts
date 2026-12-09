@@ -38,7 +38,7 @@ function acceptId(candidate: string | undefined, source: IdSource, logger: Logge
 	logger.warn('Id de produto descartado: formato ou tamanho invalido', {
 		source,
 		length: candidate.length,
-		prefix: candidate.slice(0, LOG_PREFIX_LENGTH)
+		prefix: candidate.slice(0, LOG_PREFIX_LENGTH).replace(/[^A-Za-z0-9_-]/g, '?')
 	});
 	return null;
 }
@@ -73,11 +73,9 @@ export function extractProductId($: cheerio.CheerioAPI, url: string, logger: Log
 	for (const selector of idSelectors) {
 		const element = $(selector).first();
 		const dataSku = element.attr('data-sku');
-		// Com data-sku presente, so ele vale: o texto do elemento nao e id (evita aceitar texto solto
-		// quando o data-sku e invalido).
-		const id = dataSku
-			? acceptId(dataSku, 'data-sku', logger)
-			: acceptId(stripReferenceLabel(element.text()), 'sku-text', logger);
+		// data-sku invalido gera o warn e o texto do mesmo elemento ainda e tentado (mesma guarda).
+		const id = acceptId(dataSku, 'data-sku', logger) ??
+			acceptId(stripReferenceLabel(element.text()), 'sku-text', logger);
 
 		if (id) {
 			return id;

@@ -437,6 +437,21 @@ Without an explicit User-Agent, each request attempt sends a different browser U
 
 Response bodies are capped at 5 MB by default (`maxContentLength`, also applied to the decompressed size of gzip responses). A larger response fails with `HTTP request failed` and is not retried. Invalid values (`NaN`, `Infinity`, zero, negative or non-numeric) fall back to the default; the cap cannot be disabled. JSON-LD blocks larger than 256 KB are skipped without being parsed.
 
+### Product id validation and logger
+
+The product id (`id`) must be 1 to 64 characters, start with a letter or digit and contain only letters, digits, `-` and `_`. A candidate that breaks this rule is discarded and the next source is tried (reference cell, `data-sku`, `.sku` text, details table, then the URL slug); if none is valid, the id is `panini-<timestamp>`. The `.sku` text has its `Referência`, `SKU` or `Código` label removed first (`SKU` and `Código` only with `:` or a space followed by a digit, so `SKU123` stays as is).
+
+Each discarded id emits a warning through the optional `logger` argument of `scrapePaniniProduct`, `scrapePaniniProducts` and `createPaniniScraper` (default: `console.warn`). The warning carries the source, the length and at most 8 sanitized characters of the discarded value, never the whole value. Pass your own `Logger` to route it, or a no-op to silence it:
+
+```typescript
+import { createPaniniScraper, Logger } from 'panini-scraper';
+
+const logger: Logger = { warn: (message, meta) => myLogger.warn(message, meta) };
+const scrape = createPaniniScraper({ timeout: 5000 }, logger);
+
+const quiet = createPaniniScraper(undefined, { warn() {} });
+```
+
 ## 🧪 Testing
 
 The library has comprehensive test coverage:

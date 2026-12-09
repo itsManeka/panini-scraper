@@ -132,7 +132,7 @@ describe('extractProductId (rotulos SKU e Codigo no .sku)', () => {
 		const logger = { warn: jest.fn() };
 
 		expect(extractProductId(skuHtml('SKU ABC'), URL_OK, logger)).toBe('slug-url');
-		expect(logger.warn.mock.calls[0][1]).toMatchObject({ source: 'sku-text', prefix: 'SKU ABC' });
+		expect(logger.warn.mock.calls[0][1]).toMatchObject({ source: 'sku-text', prefix: 'SKU?ABC' });
 	});
 
 	it('C2495 rotulo case-insensitive: .sku "sku: ABC123" e "CÓDIGO: ABC123" -> "ABC123"', () => {
@@ -174,7 +174,7 @@ describe('extractProductId (validacao de formato e tamanho do id)', () => {
 	});
 
 	it('C2476 data-sku > teto -> descartado, cai no .sku seguinte', () => {
-		const $ = cheerio.load(`<html><body><div data-sku="${'C'.repeat(65)}">x</div><div class="sku">Referência  SKU2</div></body></html>`);
+		const $ = cheerio.load(`<html><body><div data-sku="${'C'.repeat(65)}"></div><div class="sku">Referência  SKU2</div></body></html>`);
 
 		expect(extractProductId($, URL_OK, silentLogger())).toBe('SKU2');
 	});
@@ -198,7 +198,7 @@ describe('extractProductId (validacao de formato e tamanho do id)', () => {
 	});
 
 	it('C2480 data-sku com "<" (A<script>) -> descartado, cai na URL', () => {
-		const $ = cheerio.load('<html><body><div data-sku="A<script>">x</div></body></html>');
+		const $ = cheerio.load('<html><body><div data-sku="A<script>"></div></body></html>');
 
 		expect(extractProductId($, URL_OK, silentLogger())).toBe('slug-url');
 	});
@@ -254,7 +254,7 @@ describe('extractProductId (validacao de formato e tamanho do id)', () => {
 
 	it('C2497 id invalido por formato (A<script> no data-sku) -> 1 warn com fonte data-sku e a cadeia segue', () => {
 		const logger = silentLogger();
-		const $ = cheerio.load('<html><body><div data-sku="A<script>">x</div></body></html>');
+		const $ = cheerio.load('<html><body><div data-sku="A<script>"></div></body></html>');
 
 		const id = extractProductId($, URL_OK, logger);
 
@@ -295,5 +295,33 @@ describe('extractProductId (validacao de formato e tamanho do id)', () => {
 		expect(id).toBe(`panini-${MOCK_NOW}`);
 		expect(logger.warn).toHaveBeenCalledTimes(1);
 		expect(logger.warn.mock.calls[0][1]).toMatchObject({ source: 'url' });
+	});
+
+	it('data-sku invalido com texto valido no mesmo elemento -> warn data-sku e id e o texto', () => {
+		const logger = silentLogger();
+		const $ = cheerio.load('<html><body><div data-sku="A<script>">OK7</div></body></html>');
+
+		expect(extractProductId($, URL_OK, logger)).toBe('OK7');
+		expect(logger.warn).toHaveBeenCalledTimes(1);
+		expect(logger.warn.mock.calls[0][1]).toMatchObject({ source: 'data-sku' });
+	});
+
+	it('data-sku e texto invalidos no mesmo elemento -> 2 warns (data-sku, sku-text) e cai na URL', () => {
+		const logger = silentLogger();
+		const $ = cheerio.load('<html><body><div data-sku="A<script>">AB CD</div></body></html>');
+
+		expect(extractProductId($, URL_OK, logger)).toBe('slug-url');
+		expect(logger.warn).toHaveBeenCalledTimes(2);
+		expect(logger.warn.mock.calls[0][1]).toMatchObject({ source: 'data-sku' });
+		expect(logger.warn.mock.calls[1][1]).toMatchObject({ source: 'sku-text' });
+	});
+
+	it('prefix do warn troca chars fora de [A-Za-z0-9_-] por "?" (sem quebra de linha nem "<")', () => {
+		const logger = silentLogger();
+		const $ = primaryHtml('A\n&lt;b&gt;xyz' + 'q'.repeat(10));
+
+		extractProductId($, URL_OK, logger);
+
+		expect(logger.warn.mock.calls[0][1]).toMatchObject({ prefix: 'A??b?xyz' });
 	});
 });

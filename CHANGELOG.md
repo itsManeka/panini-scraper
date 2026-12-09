@@ -12,6 +12,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Automatic retry for transient HTTP failures (network errors, timeouts, 5xx and 429 responses) with exponential backoff, honoring `Retry-After` on 429 and 503. Enabled by default (3 retries); configure or disable it with the new optional `retry` field of `HttpConfig`.
 - Browser User-Agent rotation: requests without an explicit User-Agent cycle through a pool of browser User-Agents, one per attempt. An explicit `userAgent` or `User-Agent` header keeps the fixed value.
 - Response size limit: response bodies are capped at 5 MB by default (including the decompressed size of gzip responses), configurable with the new optional `maxContentLength` field of `HttpConfig`. A larger response fails with `HTTP request failed` and is not retried.
+- Optional `logger` argument (`Logger` interface, default `console.warn`) on `scrapePaniniProduct`, `scrapePaniniProducts` and `createPaniniScraper`, used to warn when a product id candidate is discarded.
+
+### Changed
+
+- The product id is validated at every source (1 to 64 characters, letters, digits, `-` and `_`, starting with a letter or digit). An invalid candidate is discarded with a warning and the next source is tried, down to the URL slug and then `panini-<timestamp>`. The `.sku` text also has `SKU:` and `Código:` labels removed.
 
 ### Fixed
 
