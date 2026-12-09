@@ -103,10 +103,10 @@ export interface HttpConfig {
 
     /**
      * Retry policy for transient failures (network errors, 5xx and 429 responses).
-     * Every field is optional; omitted fields fall back to the HttpClient defaults.
+     * Every field is optional; omitted or invalid fields (NaN, Infinity, negative) fall back to the HttpClient defaults.
      */
     retry?: {
-        /** Maximum number of retries after the first attempt (default: 3). 0 disables retry. */
+        /** Maximum number of retries after the first attempt (default: 3, capped at 10). 0 disables retry. */
         maxRetries?: number;
         /** Base delay in milliseconds for the exponential backoff (default: 500). */
         baseDelayMs?: number;

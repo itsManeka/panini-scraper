@@ -23,6 +23,9 @@ describe('HttpClient against a real local server (real axios)', () => {
             const status = respond(path, hit);
             res.statusCode = status;
             res.setHeader('Content-Type', 'text/html');
+            if (status === 429) {
+                res.setHeader('Retry-After', '1');
+            }
             res.end(status === 200 ? '<html>ok</html>' : 'fail');
         });
         await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
@@ -78,6 +81,19 @@ describe('HttpClient against a real local server (real axios)', () => {
         expect(response.data).toBe('<html>ok</html>');
         expect(received).toHaveLength(2);
         expect(received[1].userAgent).not.toBe(received[0].userAgent);
+    });
+
+    it('reads Retry-After from the real 429 response headers and waits that long', async () => {
+        respond = (_path, hit) => (hit === 1 ? 429 : 200);
+        const sleep = jest.fn().mockResolvedValue(undefined);
+        const client = new HttpClient(undefined, { sleep });
+
+        const response = await client.get(`${baseUrl}/limited`);
+
+        expect(response.status).toBe(200);
+        expect(received).toHaveLength(2);
+        expect(sleep).toHaveBeenCalledTimes(1);
+        expect(sleep).toHaveBeenCalledWith(1000);
     });
 
     it('does not retry a 404: the server receives a single request', async () => {

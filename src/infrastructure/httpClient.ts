@@ -19,7 +19,7 @@ const USER_AGENT_POOL: readonly string[] = [
  *
  * Transient failures are retried by default: up to 3 retries after the first attempt, with exponential
  * backoff starting at 500 ms and capped at 8 s. Network errors, timeouts, 5xx and 429 responses are retried;
- * other 4xx responses are not, and errors that do not come from Axios are rethrown unchanged. On 429, a `Retry-After` header (seconds or HTTP date)
+ * other 4xx responses and cancelled requests are not, and errors that do not come from Axios are rethrown unchanged. On 429 and 503, a `Retry-After` header (seconds or HTTP date)
  * replaces the backoff delay, still capped; a past or unparseable value falls back to the backoff. Pass `retry: { maxRetries: 0 }` to disable retries.
  *
  * The User-Agent rotates round-robin across a pool of browser User-Agents, one per attempt (retries
@@ -56,6 +56,12 @@ export class HttpClient {
     /** True while no explicit User-Agent was given: each attempt takes the next pool entry. */
     private rotateUserAgent: boolean;
     private uaIndex = 0;
+    private static readonly MAX_RETRIES_CEILING = 10;
+
+    /** A delay that is not a finite, non-negative number falls back to the default. */
+    private static sanitizeDelay(value: unknown, fallback: number): number {
+        return typeof value === 'number' && Number.isFinite(value) && value >= 0 ? value : fallback;
+    }
 
     /**
      * Creates a new HttpClient instance with the specified configuration.
@@ -68,9 +74,13 @@ export class HttpClient {
      * @param options - Optional test seams; `sleep` replaces the real wait between retries (default: setTimeout)
      */
     constructor(config?: HttpConfig, options?: { sleep?: (ms: number) => Promise<void> }) {
-        this.maxRetries = Math.max(0, config?.retry?.maxRetries ?? 3);
-        this.baseDelayMs = config?.retry?.baseDelayMs ?? 500;
-        this.maxDelayMs = config?.retry?.maxDelayMs ?? 8000;
+        const retryCount: unknown = config?.retry?.maxRetries;
+        this.maxRetries =
+            typeof retryCount === 'number' && Number.isFinite(retryCount) && retryCount >= 0
+                ? Math.min(Math.floor(retryCount), HttpClient.MAX_RETRIES_CEILING)
+                : 3;
+        this.baseDelayMs = HttpClient.sanitizeDelay(config?.retry?.baseDelayMs, 500);
+        this.maxDelayMs = HttpClient.sanitizeDelay(config?.retry?.maxDelayMs, 8000);
         this.sleep = options?.sleep ?? ((ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms)));
 
         const headerUa = HttpClient.findUserAgentKey(config?.headers);
@@ -147,16 +157,17 @@ export class HttpClient {
                 }
                 const response = (error as { response?: { status?: number; headers?: Record<string, unknown> } }).response;
                 const status = response?.status;
-                const retryable = status === undefined || status === 429 || status >= 500;
+                const cancelled = status === undefined && axios.isCancel(error);
+                const retryable = !cancelled && (status === undefined || status === 429 || status >= 500);
                 if (!retryable || attempt >= this.maxRetries) {
                     throw new Error(`HTTP request failed: ${error.message} (${status || 'unknown'})`);
                 }
-                await this.sleep(this.computeDelay(attempt, status === 429 ? response?.headers : undefined));
+                await this.sleep(this.computeDelay(attempt, status === 429 || status === 503 ? response?.headers : undefined));
             }
         }
     }
 
-    /** Delay before the next attempt: Retry-After (429) wins over the exponential backoff; both capped. */
+    /** Delay before the next attempt: Retry-After (429/503) wins over the exponential backoff; both capped. */
     private computeDelay(attempt: number, headers?: Record<string, unknown>): number {
         const retryAfterMs = headers ? this.parseRetryAfter(headers['retry-after']) : undefined;
         const delay = retryAfterMs !== undefined ? retryAfterMs : this.baseDelayMs * Math.pow(2, attempt);

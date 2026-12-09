@@ -3,7 +3,8 @@ import { HttpConfig } from '../../src/domain/product.repository';
 
 jest.mock('axios', () => ({
     create: jest.fn(),
-    isAxiosError: jest.fn()
+    isAxiosError: jest.fn(),
+    isCancel: jest.fn().mockReturnValue(false)
 }));
 
 const axios = require('axios');
@@ -101,6 +102,30 @@ describe('HttpClient User-Agent rotation', () => {
         await client.get('https://example.com/e');
 
         expect(seen.slice(1)).toEqual(['Z', 'Z', 'W', 'W']);
+    });
+
+    it('updateConfig with a lowercase user-agent header renames it and turns rotation off, also on retry', async () => {
+        const client = build();
+        await client.get('https://example.com/a');
+
+        client.updateConfig({ headers: { 'user-agent': 'W2' } });
+        await client.get('https://example.com/b');
+        await client.get('https://example.com/c');
+
+        getMock.mockReset();
+        getMock
+            .mockImplementationOnce(async () => {
+                seen.push(defaults.headers['User-Agent']);
+                throw { message: 'Request failed', response: { status: 500, headers: {} } };
+            })
+            .mockImplementationOnce(async () => {
+                seen.push(defaults.headers['User-Agent']);
+                return okResponse;
+            });
+        await client.get('https://example.com/d');
+
+        expect(seen.slice(1)).toEqual(['W2', 'W2', 'W2', 'W2']);
+        expect(Object.keys(defaults.headers)).not.toContain('user-agent');
     });
 
     it('wraps the round-robin pool back to the first entry without gaps', async () => {

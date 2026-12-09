@@ -3,7 +3,8 @@ import { HttpClient } from '../../src/infrastructure/httpClient';
 // Mock axios module
 jest.mock('axios', () => ({
     create: jest.fn(),
-    isAxiosError: jest.fn()
+    isAxiosError: jest.fn(),
+    isCancel: jest.fn().mockReturnValue(false)
 }));
 
 // Import axios after mocking

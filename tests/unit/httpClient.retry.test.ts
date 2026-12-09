@@ -3,7 +3,8 @@ import { HttpConfig } from '../../src/domain/product.repository';
 
 jest.mock('axios', () => ({
     create: jest.fn(),
-    isAxiosError: jest.fn()
+    isAxiosError: jest.fn(),
+    isCancel: jest.fn()
 }));
 
 const axios = require('axios');
@@ -27,6 +28,75 @@ describe('HttpClient retry', () => {
         sleep = jest.fn().mockResolvedValue(undefined);
         axios.create.mockReturnValue({ get: getMock, defaults: { timeout: 10000, headers: {} } });
         axios.isAxiosError = jest.fn().mockImplementation((e: unknown) => typeof e === 'object' && e !== null && 'message' in e);
+        axios.isCancel = jest.fn().mockReturnValue(false);
+    });
+
+    it('does not retry a cancelled request: a single attempt, no sleep', async () => {
+        const cancelled = { message: 'canceled', __CANCEL__: true };
+        axios.isCancel = jest.fn().mockImplementation((e: unknown) => e === cancelled);
+        getMock.mockRejectedValue(cancelled);
+
+        await expect(build().get('https://example.com')).rejects.toThrow('HTTP request failed: canceled (unknown)');
+        expect(getMock).toHaveBeenCalledTimes(1);
+        expect(sleep).not.toHaveBeenCalled();
+    });
+
+    it('honors Retry-After on 503 but ignores it on 500', async () => {
+        getMock.mockRejectedValueOnce(axiosFailure(503, { 'retry-after': '2' })).mockResolvedValueOnce(okResponse);
+        await build().get('https://example.com');
+        expect(sleep).toHaveBeenCalledWith(2000);
+
+        sleep.mockClear();
+        getMock.mockReset();
+        getMock.mockRejectedValueOnce(axiosFailure(500, { 'retry-after': '2' })).mockResolvedValueOnce(okResponse);
+        await build().get('https://example.com');
+        expect(sleep).toHaveBeenCalledWith(500);
+    });
+
+    describe('retry config sanitization', () => {
+        const callsFor = async (retry: HttpConfig['retry']) => {
+            getMock.mockReset();
+            getMock.mockRejectedValue(axiosFailure(500));
+            await expect(build({ retry }).get('https://example.com')).rejects.toThrow('(500)');
+            return getMock.mock.calls.length;
+        };
+
+        it('maxRetries NaN, Infinity, negative or a string fall back to the default 3 retries', async () => {
+            expect(await callsFor({ maxRetries: NaN })).toBe(4);
+            expect(await callsFor({ maxRetries: Infinity })).toBe(4);
+            expect(await callsFor({ maxRetries: -1 })).toBe(4);
+            // a string coming from a JSON config file ("1" would give 2 calls if accepted): JSON.parse returns any, so no cast is needed
+            expect(await callsFor(JSON.parse('{"maxRetries":"1"}'))).toBe(4);
+        });
+
+        it('maxRetries is capped at 10 retries and floored when fractional', async () => {
+            expect(await callsFor({ maxRetries: 1e9 })).toBe(11);
+            expect(await callsFor({ maxRetries: 2.7 })).toBe(3);
+        });
+
+        it('baseDelayMs NaN or negative falls back to 500', async () => {
+            getMock.mockRejectedValueOnce(axiosFailure(500)).mockResolvedValueOnce(okResponse);
+            await build({ retry: { baseDelayMs: NaN } }).get('https://example.com');
+            expect(sleep).toHaveBeenLastCalledWith(500);
+
+            sleep.mockClear();
+            getMock.mockReset();
+            getMock.mockRejectedValueOnce(axiosFailure(500)).mockResolvedValueOnce(okResponse);
+            await build({ retry: { baseDelayMs: -5 } }).get('https://example.com');
+            expect(sleep).toHaveBeenLastCalledWith(500);
+        });
+
+        it('maxDelayMs NaN or negative falls back to the 8000 cap', async () => {
+            getMock.mockRejectedValueOnce(axiosFailure(429, { 'retry-after': '9999' })).mockResolvedValueOnce(okResponse);
+            await build({ retry: { maxDelayMs: NaN } }).get('https://example.com');
+            expect(sleep).toHaveBeenLastCalledWith(8000);
+
+            sleep.mockClear();
+            getMock.mockReset();
+            getMock.mockRejectedValueOnce(axiosFailure(429, { 'retry-after': '9999' })).mockResolvedValueOnce(okResponse);
+            await build({ retry: { maxDelayMs: -1 } }).get('https://example.com');
+            expect(sleep).toHaveBeenLastCalledWith(8000);
+        });
     });
 
     it('recovers after 500,500,200 backing off 500 then 1000', async () => {
@@ -92,6 +162,10 @@ describe('HttpClient retry', () => {
 
         beforeEach(() => {
             jest.spyOn(Date, 'now').mockReturnValue(NOW);
+        });
+
+        afterEach(() => {
+            jest.restoreAllMocks();
         });
 
         const sleepFor = async (retryAfter: string) => {
