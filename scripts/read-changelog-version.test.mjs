@@ -570,12 +570,15 @@ describe('parseChangelogVersion', () => {
   });
 
   describe('CHANGELOG do panini (leitura real e heading invalido)', () => {
-    // C2468: CHANGELOG.md real do panini: [Unreleased] no topo, `## [2.0.0] - 2026-11-30` -> version 2.0.0
-    test('C2468: CHANGELOG real do panini retorna 2.0.0 com [Unreleased] no topo', () => {
+    // C2468: CHANGELOG.md real do panini: [Unreleased] no topo e ignorado; a versao lida e a do package.json
+    // (nao fixar o numero: cada release muda os dois juntos)
+    test('C2468: CHANGELOG real do panini retorna a versao do package.json com [Unreleased] no topo', () => {
       const realChangelog = readFileSync(join(__dirname, '..', 'CHANGELOG.md'), 'utf-8');
+      const pkg = JSON.parse(readFileSync(join(__dirname, '..', 'package.json'), 'utf-8'));
+      assert.match(realChangelog, /^## \[Unreleased\]/m);
       const result = parseChangelogVersion(realChangelog);
       assert.strictEqual(result.ok, true);
-      assert.strictEqual(result.version, '2.0.0');
+      assert.strictEqual(result.version, pkg.version);
     });
 
     // C2470: versao nao-semver no heading e recusada antes de emitir saida (o valor entra em shell no workflow)
