@@ -224,7 +224,7 @@ describe('PaniniScraperService Advanced Edge Cases', () => {
             expect(result.id).toBe('SKU987XYZ');
         });
 
-        it('should extract ID from reference in detailed section', async () => {
+        it('should not read "Referência:" label with sibling value in detailed section and fall back to URL', async () => {
             const mockHtml = `
                 <html>
                     <body>
@@ -242,7 +242,7 @@ describe('PaniniScraperService Advanced Edge Cases', () => {
             mockHttpClient.get.mockResolvedValue({ data: mockHtml } as any);
 
             const result = await scraperService.scrapeProduct('https://panini.com.br/detailed-ref');
-            expect(result.id).toBe('REF456DEF');
+            expect(result.id).toBe('detailed-ref');
         });
     });
 
@@ -345,13 +345,13 @@ describe('PaniniScraperService Advanced Edge Cases', () => {
             expect(result.isPreOrder).toBe(true);
         });
 
-        it('should handle empty product area in pre-order fallback', async () => {
+        it('should not detect pre-order with empty .product-info-main and no label nor JSON-LD', async () => {
             const mockHtml = `
                 <html>
                     <body>
                         <h1>Empty Area Test</h1>
                         <div class="price">R$ 25,00</div>
-                        <div class="product-main"></div>
+                        <div class="product-info-main"></div>
                         <img src="/test.jpg" />
                     </body>
                 </html>

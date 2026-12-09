@@ -1,6 +1,9 @@
 import { test } from 'node:test';
 import assert from 'node:assert';
-import { readFileSync } from 'node:fs';
+import process from 'node:process';
+import { spawnSync } from 'node:child_process';
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
@@ -138,6 +141,114 @@ test('publish job runs no repo scripts with id-token: no test re-run, publish an
   const packLines = lines.filter((l) => /\bnpm pack\b/.test(l));
   assert.ok(packLines.length > 0, 'npm pack ausente');
   for (const l of packLines) assert.match(l, /--ignore-scripts/, 'npm pack sem --ignore-scripts');
+});
+
+test('C2471 publish.yml has no npm view and the publish job keeps id-token, environment and provenance', () => {
+  const text = readWorkflow();
+  assert.doesNotMatch(text, /npm view/, 'npm view nao pode decidir o release');
+  const jobs = parseJobs(text);
+  const job = jobs.publish;
+  assert.match(jobPermissions(job), /^ {6}id-token: write$/m);
+  assert.match(jobPermissions(job), /^ {6}contents: write$/m);
+  assert.ok(job.split('\n').includes('    environment: npm-publish'), 'environment: npm-publish ausente');
+  assert.ok(
+    job.split('\n').some((l) => /npm publish --provenance --access public --ignore-scripts\s*$/.test(l)),
+    'npm publish --provenance --access public ausente',
+  );
+  const steps = parseSteps(job);
+  const decide = steps[stepIndex(steps, 'Decide release by tag')];
+  assert.match(decide.body, /id: check_version/);
+  assert.match(decide.body, /read-changelog-version\.mjs CHANGELOG\.md --existing-tag-sha/);
+  assert.match(decide.body, /\[ "\$ACTION" = "create" \]/);
+  assert.match(decide.body, /git ls-remote --tags origin "refs\/tags\/\$\{TAG\}\^\{\}"/);
+  assert.match(decide.body, /git ls-remote --tags origin "refs\/tags\/\$\{TAG\}"/);
+});
+
+test('C2472 publish runs only on push to main; PR covers main and dev; push only main; test/build/audit keep needs', () => {
+  const text = readWorkflow();
+  const top = topLevel(text);
+  assert.match(top, /^ {2}push:\n {4}branches: \[ main \]$/m, 'on.push.branches deve ser so main');
+  assert.match(top, /^ {2}pull_request:\n {4}branches: \[ main, dev \]$/m, 'on.pull_request.branches deve cobrir main e dev');
+  const jobs = parseJobs(text);
+  assert.deepStrictEqual(Object.keys(jobs).sort(), ['build', 'publish', 'security-audit', 'test']);
+  const lines = jobs.publish.split('\n');
+  assert.ok(
+    lines.includes("    if: github.event_name == 'push' && github.ref == 'refs/heads/main'"),
+    'if: de push em main alterado ou ausente',
+  );
+  assert.ok(lines.includes('    needs: [test, build, security-audit]'), 'needs do publish alterado');
+  assert.ok(jobs.build.split('\n').includes('    needs: test'), 'needs do build alterado');
+  assert.doesNotMatch(jobs.test, /^ {4}needs:/m);
+  assert.doesNotMatch(jobs['security-audit'], /^ {4}needs:/m);
+});
+
+test('C2473 package.json x CHANGELOG mismatch fails citing both versions; tag is annotated; notes come from the CHANGELOG', () => {
+  const steps = parseSteps(parseJobs(readWorkflow()).publish);
+  const compare = steps[stepIndex(steps, 'Check package.json matches CHANGELOG')];
+  assert.match(compare.body, /\[ "\$PKG_VERSION" != "\$CHANGELOG_VERSION" \]/);
+  assert.match(compare.body, /::error::package\.json version \(\$PKG_VERSION\) differs from CHANGELOG version \(\$CHANGELOG_VERSION\)/);
+  assert.match(compare.body, /exit 1/);
+  assert.ok(
+    stepIndex(steps, 'Read CHANGELOG version') < stepIndex(steps, 'Check package.json matches CHANGELOG') &&
+      stepIndex(steps, 'Check package.json matches CHANGELOG') < stepIndex(steps, 'Decide release by tag') &&
+      stepIndex(steps, 'Decide release by tag') < stepIndex(steps, 'Publish to npm'),
+    'ordem: ler CHANGELOG, comparar, decidir, publicar',
+  );
+
+  const tag = steps[stepIndex(steps, 'Create and push tag')];
+  assert.match(tag.body, /git tag -a "\$TAG" -m /);
+  assert.doesNotMatch(tag.body, /git tag "\$TAG"/);
+
+  const release = steps[stepIndex(steps, 'Create GitHub Release')];
+  assert.match(release.body, /awk -v h="## \[\$VERSION_NUMBER\]"/);
+  assert.match(release.body, /CHANGELOG\.md > "\$RUNNER_TEMP\/release-notes\.md"/);
+  assert.doesNotMatch(release.body, /latest changes from the main branch/);
+});
+
+/** Linha `awk` das notas do Release, extraida do passo Create GitHub Release. */
+function releaseAwkLine() {
+  const steps = parseSteps(parseJobs(readWorkflow()).publish);
+  const release = steps[stepIndex(steps, 'Create GitHub Release')];
+  const line = release.body.split('\n').find((l) => /^\s*awk\b/.test(l));
+  assert.ok(line, 'awk das notas ausente no passo Create GitHub Release');
+  return line;
+}
+
+test('release notes awk fails (END guard) when the CHANGELOG section is missing', () => {
+  assert.match(releaseAwkLine(), /END\s*\{\s*if\s*\(\s*!f\s*\)\s*exit 1\s*\}/, 'awk sem guard END{if(!f)exit 1}');
+});
+
+test('release notes awk exits non-zero on a CHANGELOG without the section and zero with it', () => {
+  const probe = spawnSync('awk', ['BEGIN{exit 0}']);
+  assert.ok(!probe.error, 'awk indisponivel no PATH (o runner do CI e o Git Bash tem)');
+  const dir = mkdtempSync(join(tmpdir(), 'awk-notes-'));
+  try {
+    const run = (changelog) => {
+      writeFileSync(join(dir, 'CHANGELOG.md'), changelog, 'utf8');
+      const cmd = releaseAwkLine().trim().replace('> "$RUNNER_TEMP/release-notes.md"', '');
+      return spawnSync('sh', ['-c', cmd], {
+        cwd: dir,
+        encoding: 'utf8',
+        env: { ...process.env, VERSION_NUMBER: '9.9.9' },
+      });
+    };
+    assert.notStrictEqual(run('## [Unreleased]\n\n## [1.0.0]\n- x\n').status, 0);
+    const ok = run('## [Unreleased]\n\n## [9.9.9] - 2026-01-01\n- nota\n\n## [1.0.0]\n- x\n');
+    assert.strictEqual(ok.status, 0);
+    assert.match(ok.stdout, /- nota/);
+  } finally {
+    rmSync(dir, { recursive: true });
+  }
+});
+
+test('publish job serializes runs with job-level concurrency group npm-publish, no cancel-in-progress', () => {
+  const jobs = parseJobs(readWorkflow());
+  assert.match(
+    jobs.publish,
+    /^ {4}concurrency:\n {6}group: npm-publish\n {6}cancel-in-progress: false$/m,
+    'concurrency do job publish ausente ou alterado',
+  );
+  assert.doesNotMatch(topLevel(readWorkflow()), /concurrency/, 'concurrency nao pode ficar no nivel do workflow');
 });
 
 test('publish job never interpolates step outputs inside run scripts', () => {

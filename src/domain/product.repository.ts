@@ -89,7 +89,7 @@ export interface HttpConfig {
         };
     };
 
-    /** Request timeout in milliseconds (default: 10000ms/10s) */
+    /** Request timeout in milliseconds (default: 15000ms/15s) */
     timeout?: number;
 
     /** Custom HTTP headers to include in requests */
@@ -100,6 +100,27 @@ export interface HttpConfig {
      * If not provided, a realistic browser User-Agent will be used.
      */
     userAgent?: string;
+
+    /**
+     * Maximum size in bytes of a response body (default: 5242880, 5 MB). A larger response is rejected
+     * with `HTTP request failed` and is not retried. A value that is not a finite number greater than 0
+     * (NaN, Infinity, 0, negative, non-numeric) falls back to the default; there is no way to disable the cap.
+     * There is no `maxBodyLength` option: it limits the request body and the client only sends GET requests.
+     */
+    maxContentLength?: number;
+
+    /**
+     * Retry policy for transient failures (network errors, 5xx, 429 and 403 responses).
+     * Every field is optional; omitted or invalid fields (NaN, Infinity, negative) fall back to the HttpClient defaults.
+     */
+    retry?: {
+        /** Maximum number of retries after the first attempt (default: 3, capped at 10). 0 disables retry. */
+        maxRetries?: number;
+        /** Base delay in milliseconds for the exponential backoff (default: 500). */
+        baseDelayMs?: number;
+        /** Upper bound in milliseconds for any single delay, including Retry-After (default: 8000). */
+        maxDelayMs?: number;
+    };
 }
 
 /**

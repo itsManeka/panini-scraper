@@ -222,11 +222,10 @@ describe('PaniniScraperService Edge Cases', () => {
 
     describe('Pre-order detection edge cases', () => {
         it('should detect pre-order with different text variations', async () => {
+            // Markup real: span.infobase-label-presale visivel (texto com "pré-venda", qualquer caixa)
             const testCases = [
                 'PRÉ-VENDA',
-                'pre-order',
-                'Pré-lançamento',
-                'PRE-ORDER',
+                'Pré-venda',
                 'pré-venda disponível'
             ];
 
@@ -236,7 +235,7 @@ describe('PaniniScraperService Edge Cases', () => {
                         <body>
                             <h1>Pre-order Test</h1>
                             <div class="price">R$ 25,00</div>
-                            <div class="product-status">${preOrderText}</div>
+                            <span class="infobase-label-presale">${preOrderText}</span>
                             <img src="/test.jpg" />
                         </body>
                     </html>
@@ -246,6 +245,28 @@ describe('PaniniScraperService Edge Cases', () => {
 
                 const result = await scraperService.scrapeProduct('https://panini.com.br/preorder-test');
                 expect(result.isPreOrder).toBe(true);
+            }
+        });
+
+        it('should not detect pre-order from loose text variations without presale label (D4)', async () => {
+            const testCases = ['pre-order', 'Pré-lançamento', 'PRE-ORDER'];
+
+            for (const looseText of testCases) {
+                const mockHtml = `
+                    <html>
+                        <body>
+                            <h1>Loose Text Test</h1>
+                            <div class="price">R$ 25,00</div>
+                            <div class="product-status">${looseText}</div>
+                            <img src="/test.jpg" />
+                        </body>
+                    </html>
+                `;
+
+                mockHttpClient.get.mockResolvedValue({ data: mockHtml } as never);
+
+                const result = await scraperService.scrapeProduct('https://panini.com.br/loose-text-test');
+                expect(result.isPreOrder).toBe(false);
             }
         });
 
@@ -267,7 +288,7 @@ describe('PaniniScraperService Edge Cases', () => {
             expect(result.isPreOrder).toBe(false);
         });
 
-        it('should detect pre-order in product area fallback', async () => {
+        it('should NOT detect pre-order from free text in .product-main (fallback removed, no label nor JSON-LD)', async () => {
             const mockHtml = `
                 <html>
                     <body>
@@ -284,7 +305,7 @@ describe('PaniniScraperService Edge Cases', () => {
             mockHttpClient.get.mockResolvedValue({ data: mockHtml } as any);
 
             const result = await scraperService.scrapeProduct('https://panini.com.br/fallback-preorder');
-            expect(result.isPreOrder).toBe(true);
+            expect(result.isPreOrder).toBe(false);
         });
     });
 
@@ -323,7 +344,7 @@ describe('PaniniScraperService Edge Cases', () => {
             expect(result.id).toBe('product-abc');
         });
 
-        it('should extract ID from reference text in HTML', async () => {
+        it('should not read free "Referência:" text outside structured selectors and fall back to URL', async () => {
             const mockHtml = `
                 <html>
                     <body>
@@ -340,7 +361,7 @@ describe('PaniniScraperService Edge Cases', () => {
             mockHttpClient.get.mockResolvedValue({ data: mockHtml } as any);
 
             const result = await scraperService.scrapeProduct('https://panini.com.br/reference-test');
-            expect(result.id).toBe('ABC123XYZ');
+            expect(result.id).toBe('reference-test');
         });
 
         it('should generate timestamp ID when no ID patterns found', async () => {
@@ -383,7 +404,7 @@ describe('PaniniScraperService Edge Cases', () => {
                         <body>
                             <h1>Stock Test</h1>
                             <div class="price">R$ 25,00</div>
-                            <div class="status">Status: ${stockText}</div>
+                            <div class="product-info-main"><div class="product-info-stock-sku"><div class="stock unavailable"><span>Status: ${stockText}</span></div></div></div>
                             <img src="/test.jpg" />
                         </body>
                     </html>

@@ -5,6 +5,35 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+
+## [2.1.0] - 2026-12-09
+
+### Added
+
+- Automatic retry for transient HTTP failures (network errors, timeouts, 5xx, 429 and 403 responses) with exponential backoff, honoring `Retry-After` on 429 and 503. Enabled by default (3 retries); configure or disable it with the new optional `retry` field of `HttpConfig`.
+- Browser User-Agent rotation: requests without an explicit User-Agent cycle through a pool of browser User-Agents, one per attempt. An explicit `userAgent` or `User-Agent` header keeps the fixed value.
+- Response size limit: response bodies are capped at 5 MB by default (including the decompressed size of gzip responses), configurable with the new optional `maxContentLength` field of `HttpConfig`. A larger response fails with `HTTP request failed` and is not retried.
+- Optional `logger` argument (`Logger` interface, default `console.warn`) on `scrapePaniniProduct`, `scrapePaniniProducts` and `createPaniniScraper`, used to warn when a product id candidate is discarded.
+
+### Changed
+
+- The product id is validated at every source (1 to 64 characters, letters, digits, `-` and `_`, starting with a letter or digit). An invalid candidate is discarded with a warning and the next source is tried, down to the URL slug and then `panini-<timestamp>`. The `.sku` text also has `SKU:` and `Código:` labels removed.
+- Scraped fields are now sanitized against hostile or malformed pages. An over-long title is truncated to 300 characters; an over-long format, a contributors block or name, a list of more than 30 contributors, an implausible price text (more than 1,000,000 or not finite) and an image URL that is not `http(s)` (including protocol-relative `//...`, relative paths without a leading `/`, `javascript:` and `data:`) or has more than 2048 characters are discarded with a warning and the next candidate is tried. Warnings go to the optional `logger` and carry only the field name, the length and a sanitized prefix of the value.
+- Structured data (JSON-LD) reading is bounded: it is read once per page and shared by the stock and pre-order checks, at most 10 `Product` blocks and 1 MB in total are read, a page above that limit logs a single warning, and non-string `availability` values are ignored.
+
+### Security
+
+- Image extraction no longer backtracks on very large `<script>` blocks (a 5 MB script with repeated `https://` could block the process for tens of seconds). Scripts above 64 KB are skipped for image lookup, at most 256 KB of scripts are read per page, and each skip is logged as a warning.
+
+### Fixed
+
+- `inStock` no longer reports in-stock products as out of stock because of the "Fora de estoque" labels of related volumes listed on the same page. Stock is now read only from the main product block, falling back to the page's structured data (JSON-LD `offers.availability`), and defaults to in stock when neither is present.
+- `isPreOrder` no longer turns true from loose "pré-venda" text elsewhere on the page. It is true only when the visible pre-sale label is present or the structured data marks the offer as `PreOrder`.
+- The product id is no longer read from loose "Referência" text anywhere on the page, which could pick up the reference of a related product. Without a structured SKU field, the id now comes from the product URL. The numeric Magento id in `[data-product-id]` is no longer used as the id, and the "Referência" label is removed from the `.sku` text.
+- JSON-LD blocks larger than 256 KB are skipped instead of parsed.
+- Requests were answered with 403 by the Panini WAF when sent with the default User-Agent. The default is now Chrome 140, and a 403 is retried, with the next User-Agent of the pool when rotation is on.
+
 ## [2.0.0] - 2026-11-30
 
 ### Changed - **Breaking Changes**
