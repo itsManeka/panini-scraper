@@ -1,5 +1,5 @@
 import * as cheerio from 'cheerio';
-import { readProductAvailabilities } from '../../../src/infrastructure/extractors/jsonLdProduct';
+import { createJsonLdReader, readProductAvailabilities } from '../../../src/infrastructure/extractors/jsonLdProduct';
 
 const MAX_BLOCK_BYTES = 256 * 1024;
 
@@ -174,5 +174,62 @@ describe('readProductAvailabilities (teto de 256 KB por bloco)', () => {
 			['https://schema.org/InStock'],
 			['https://schema.org/OutOfStock'],
 		]);
+	});
+});
+
+describe('createJsonLdReader (leitor memoizado por pagina)', () => {
+	function markedProduct(index: number): string {
+		return JSON.stringify({
+			'@type': 'Product',
+			offers: { availability: 'https://schema.org/InStock' },
+			name: `hostil-bloco-${index}`,
+		});
+	}
+
+	afterEach(() => {
+		jest.restoreAllMocks();
+	});
+
+	it('C2527 leitor invocado 2x sobre pagina acima do orcamento: 1 JSON.parse por bloco, 1 warn jsonLd e a mesma referencia', () => {
+		const logger = { warn: jest.fn() };
+		const $ = pageRaw(Array.from({ length: 11 }, (_, i) => markedProduct(i)));
+		const parseSpy = jest.spyOn(JSON, 'parse');
+
+		const readJsonLd = createJsonLdReader($, logger);
+		const first = readJsonLd();
+		const second = readJsonLd();
+
+		const firstBlockParses = parseSpy.mock.calls.filter(
+			call => typeof call[0] === 'string' && call[0].includes('hostil-bloco-0')
+		);
+		expect(firstBlockParses).toHaveLength(1);
+		expect(logger.warn).toHaveBeenCalledTimes(1);
+		expect(logger.warn.mock.calls[0][1]).toMatchObject({ field: 'jsonLd' });
+		expect(second).toBe(first);
+	});
+
+	it('C2528 leitor criado e nunca invocado: 0 JSON.parse do texto do bloco e 0 warn', () => {
+		const logger = { warn: jest.fn() };
+		const $ = pageRaw(Array.from({ length: 11 }, (_, i) => markedProduct(i)));
+		const parseSpy = jest.spyOn(JSON, 'parse');
+
+		createJsonLdReader($, logger);
+
+		const blockParses = parseSpy.mock.calls.filter(
+			call => typeof call[0] === 'string' && call[0].includes('hostil-bloco-0')
+		);
+		expect(blockParses).toHaveLength(0);
+		expect(logger.warn).toHaveBeenCalledTimes(0);
+	});
+
+	it('C2529 readProductAvailabilities 2x no mesmo $ hostil: 2 orcamentos independentes e 2 warns jsonLd', () => {
+		const logger = { warn: jest.fn() };
+		const $ = pageRaw(Array.from({ length: 11 }, (_, i) => markedProduct(i)));
+
+		expect(readProductAvailabilities($, logger).length).toBe(10);
+		expect(readProductAvailabilities($, logger).length).toBe(10);
+		expect(logger.warn).toHaveBeenCalledTimes(2);
+		expect(logger.warn.mock.calls[0][1]).toMatchObject({ field: 'jsonLd' });
+		expect(logger.warn.mock.calls[1][1]).toMatchObject({ field: 'jsonLd' });
 	});
 });

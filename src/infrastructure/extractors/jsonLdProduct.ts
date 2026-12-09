@@ -39,8 +39,8 @@ const MAX_TOTAL_BYTES = 1024 * 1024;
  * `Product`, um array por bloco com Product. A pagina traz varios blocos (nem todos Product, e um pode vir
  * malformado ou acima de `MAX_BLOCK_BYTES`): cada um e lido isolado, sem lancar. Estourado o orcamento
  * (`MAX_BLOCKS` blocos ou `MAX_TOTAL_BYTES` somados), os blocos restantes sao ignorados com 1 warn.
- * O orcamento vale por chamada: `extractStockStatus` e `extractPreOrderStatus` chamam cada um, entao uma pagina
- * hostil custa ate 2x o orcamento de `JSON.parse` e gera ate 2 warns.
+ * O orcamento vale por chamada. O service cria 1 leitor por pagina (`createJsonLdReader`), entao a pagina e lida
+ * 1 vez e gera no maximo 1 warn; chamadas diretas a esta funcao mantem orcamento proprio.
  */
 export function readProductAvailabilities($: cheerio.CheerioAPI, logger: Logger = consoleLogger): unknown[][] {
 	const result: unknown[][] = [];
@@ -80,4 +80,18 @@ export function readProductAvailabilities($: cheerio.CheerioAPI, logger: Logger 
 		);
 	}
 	return result;
+}
+
+/**
+ * Leitor preguicoso e memoizado para uma pagina: a 1a chamada faz `readProductAvailabilities` (com o orcamento
+ * dela) e as seguintes devolvem o mesmo array. O estado fica na closure, nao no modulo; criar o leitor nao le a pagina.
+ */
+export function createJsonLdReader($: cheerio.CheerioAPI, logger: Logger = consoleLogger): () => unknown[][] {
+	let cached: unknown[][] | undefined;
+	return () => {
+		if (cached === undefined) {
+			cached = readProductAvailabilities($, logger);
+		}
+		return cached;
+	};
 }
