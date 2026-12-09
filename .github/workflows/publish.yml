@@ -4,7 +4,7 @@ on:
   push:
     branches: [ main ]
   pull_request:
-    branches: [ main ]
+    branches: [ main, dev ]
 
 permissions:
   contents: read
@@ -120,25 +120,41 @@ jobs:
     - name: Build for production
       run: npm run build
 
-    - name: Get package version
-      id: package_version
-      run: |
-        VERSION=$(node -p "require('./package.json').version")
-        echo "version=v$VERSION" >> $GITHUB_OUTPUT
-        echo "version_number=$VERSION" >> $GITHUB_OUTPUT
-        echo "Package version: $VERSION"
+    - name: Read CHANGELOG version
+      id: changelog_version
+      run: node scripts/read-changelog-version.mjs CHANGELOG.md >> "$GITHUB_OUTPUT"
 
-    - name: Check if version already published
+    - name: Check package.json matches CHANGELOG
+      env:
+        CHANGELOG_VERSION: ${{ steps.changelog_version.outputs.version }}
+      run: |
+        PKG_VERSION=$(node -p "require('./package.json').version")
+        if [ "$PKG_VERSION" != "$CHANGELOG_VERSION" ]; then
+          echo "::error::package.json version ($PKG_VERSION) differs from CHANGELOG version ($CHANGELOG_VERSION)"
+          exit 1
+        fi
+        echo "Version $CHANGELOG_VERSION matches in package.json and CHANGELOG"
+
+    - name: Decide release by tag
       id: check_version
       env:
-        VERSION: ${{ steps.package_version.outputs.version_number }}
+        VERSION: ${{ steps.changelog_version.outputs.version }}
       run: |
-        if npm view "panini-scraper@$VERSION" version >/dev/null 2>&1; then
-          echo "Version $VERSION already exists on NPM"
-          echo "should_publish=false" >> $GITHUB_OUTPUT
+        TAG="v$VERSION"
+        TAG_SHA=$(git ls-remote --tags origin "refs/tags/${TAG}^{}" | cut -f1)
+        if [ -z "$TAG_SHA" ]; then
+          TAG_SHA=$(git ls-remote --tags origin "refs/tags/${TAG}" | cut -f1)
+        fi
+        HEAD_SHA=$(git rev-parse HEAD)
+        node scripts/read-changelog-version.mjs CHANGELOG.md --existing-tag-sha "$TAG_SHA" --head-sha "$HEAD_SHA" > "$RUNNER_TEMP/decision.txt"
+        cat "$RUNNER_TEMP/decision.txt"
+        ACTION=$(sed -n 's/^action=//p' "$RUNNER_TEMP/decision.txt")
+        echo "tag=$TAG" >> "$GITHUB_OUTPUT"
+        if [ "$ACTION" = "create" ]; then
+          echo "should_publish=true" >> "$GITHUB_OUTPUT"
         else
-          echo "Version $VERSION not found on NPM, proceeding with publish"
-          echo "should_publish=true" >> $GITHUB_OUTPUT
+          echo "Tag $TAG already exists on this commit, skipping publish"
+          echo "should_publish=false" >> "$GITHUB_OUTPUT"
         fi
 
     - name: Publish to npm
@@ -149,7 +165,7 @@ jobs:
     - name: Create and push tag
       if: steps.check_version.outputs.should_publish == 'true'
       env:
-        TAG: ${{ steps.package_version.outputs.version }}
+        TAG: ${{ steps.check_version.outputs.tag }}
       run: |
         git config --local user.email "action@github.com"
         git config --local user.name "GitHub Action"
@@ -159,7 +175,7 @@ jobs:
           echo "Tag $TAG already exists, skipping tag creation"
         else
           echo "Creating tag $TAG"
-          git tag "$TAG"
+          git tag -a "$TAG" -m "Release $TAG"
           git push origin "refs/tags/$TAG"
         fi
 
@@ -167,23 +183,12 @@ jobs:
       if: steps.check_version.outputs.should_publish == 'true'
       env:
         GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        TAG: ${{ steps.package_version.outputs.version }}
-        VERSION_NUMBER: ${{ steps.package_version.outputs.version_number }}
+        TAG: ${{ steps.check_version.outputs.tag }}
+        VERSION_NUMBER: ${{ steps.changelog_version.outputs.version }}
       run: |
-        cat > "$RUNNER_TEMP/release-notes.md" <<NOTES
-        ## Changes
-
-        This release includes the latest changes from the main branch.
-
-        ## Package Information
-        - **Version**: ${VERSION_NUMBER}
-        - **NPM Package**: Available at [npmjs.com](https://www.npmjs.com/package/panini-scraper)
-
-        ## Installation
-        \`\`\`bash
-        npm install panini-scraper@${VERSION_NUMBER}
-        \`\`\`
-        NOTES
+        # Notas = secao `## [X.Y.Z]` do CHANGELOG, ate o proximo `## [`
+        awk -v h="## [$VERSION_NUMBER]" 'index($0,h)==1{f=1;next} f&&/^## \[/{exit} f{print}' CHANGELOG.md > "$RUNNER_TEMP/release-notes.md"
+        printf '\n## Installation\n\n    npm install panini-scraper@%s\n' "$VERSION_NUMBER" >> "$RUNNER_TEMP/release-notes.md"
         if gh release view "$TAG" >/dev/null 2>&1; then
           echo "Release $TAG already exists, skipping release creation"
         else
@@ -204,7 +209,7 @@ jobs:
       if: steps.check_version.outputs.should_publish == 'true'
       env:
         GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        TAG: ${{ steps.package_version.outputs.version }}
+        TAG: ${{ steps.check_version.outputs.tag }}
         TARBALL: ${{ env.tarball_name }}
       run: gh release upload "$TAG" "./$TARBALL"
 

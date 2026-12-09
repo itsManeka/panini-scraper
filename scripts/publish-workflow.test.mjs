@@ -140,6 +140,68 @@ test('publish job runs no repo scripts with id-token: no test re-run, publish an
   for (const l of packLines) assert.match(l, /--ignore-scripts/, 'npm pack sem --ignore-scripts');
 });
 
+test('C2471 publish.yml has no npm view and the publish job keeps id-token, environment and provenance', () => {
+  const text = readWorkflow();
+  assert.doesNotMatch(text, /npm view/, 'npm view nao pode decidir o release');
+  const jobs = parseJobs(text);
+  const job = jobs.publish;
+  assert.match(jobPermissions(job), /^ {6}id-token: write$/m);
+  assert.match(jobPermissions(job), /^ {6}contents: write$/m);
+  assert.ok(job.split('\n').includes('    environment: npm-publish'), 'environment: npm-publish ausente');
+  assert.ok(
+    job.split('\n').some((l) => /npm publish --provenance --access public --ignore-scripts\s*$/.test(l)),
+    'npm publish --provenance --access public ausente',
+  );
+  const steps = parseSteps(job);
+  const decide = steps[stepIndex(steps, 'Decide release by tag')];
+  assert.match(decide.body, /id: check_version/);
+  assert.match(decide.body, /read-changelog-version\.mjs CHANGELOG\.md --existing-tag-sha/);
+  assert.match(decide.body, /\[ "\$ACTION" = "create" \]/);
+  assert.match(decide.body, /git ls-remote --tags origin "refs\/tags\/\$\{TAG\}\^\{\}"/);
+  assert.match(decide.body, /git ls-remote --tags origin "refs\/tags\/\$\{TAG\}"/);
+});
+
+test('C2472 publish runs only on push to main; PR covers main and dev; push only main; test/build/audit keep needs', () => {
+  const text = readWorkflow();
+  const top = topLevel(text);
+  assert.match(top, /^ {2}push:\n {4}branches: \[ main \]$/m, 'on.push.branches deve ser so main');
+  assert.match(top, /^ {2}pull_request:\n {4}branches: \[ main, dev \]$/m, 'on.pull_request.branches deve cobrir main e dev');
+  const jobs = parseJobs(text);
+  assert.deepStrictEqual(Object.keys(jobs).sort(), ['build', 'publish', 'security-audit', 'test']);
+  const lines = jobs.publish.split('\n');
+  assert.ok(
+    lines.includes("    if: github.event_name == 'push' && github.ref == 'refs/heads/main'"),
+    'if: de push em main alterado ou ausente',
+  );
+  assert.ok(lines.includes('    needs: [test, build, security-audit]'), 'needs do publish alterado');
+  assert.ok(jobs.build.split('\n').includes('    needs: test'), 'needs do build alterado');
+  assert.doesNotMatch(jobs.test, /^ {4}needs:/m);
+  assert.doesNotMatch(jobs['security-audit'], /^ {4}needs:/m);
+});
+
+test('C2473 package.json x CHANGELOG mismatch fails citing both versions; tag is annotated; notes come from the CHANGELOG', () => {
+  const steps = parseSteps(parseJobs(readWorkflow()).publish);
+  const compare = steps[stepIndex(steps, 'Check package.json matches CHANGELOG')];
+  assert.match(compare.body, /\[ "\$PKG_VERSION" != "\$CHANGELOG_VERSION" \]/);
+  assert.match(compare.body, /::error::package\.json version \(\$PKG_VERSION\) differs from CHANGELOG version \(\$CHANGELOG_VERSION\)/);
+  assert.match(compare.body, /exit 1/);
+  assert.ok(
+    stepIndex(steps, 'Read CHANGELOG version') < stepIndex(steps, 'Check package.json matches CHANGELOG') &&
+      stepIndex(steps, 'Check package.json matches CHANGELOG') < stepIndex(steps, 'Decide release by tag') &&
+      stepIndex(steps, 'Decide release by tag') < stepIndex(steps, 'Publish to npm'),
+    'ordem: ler CHANGELOG, comparar, decidir, publicar',
+  );
+
+  const tag = steps[stepIndex(steps, 'Create and push tag')];
+  assert.match(tag.body, /git tag -a "\$TAG" -m /);
+  assert.doesNotMatch(tag.body, /git tag "\$TAG"/);
+
+  const release = steps[stepIndex(steps, 'Create GitHub Release')];
+  assert.match(release.body, /awk -v h="## \[\$VERSION_NUMBER\]"/);
+  assert.match(release.body, /CHANGELOG\.md > "\$RUNNER_TEMP\/release-notes\.md"/);
+  assert.doesNotMatch(release.body, /latest changes from the main branch/);
+});
+
 test('publish job never interpolates step outputs inside run scripts', () => {
   for (const step of parseSteps(parseJobs(readWorkflow()).publish)) {
     const lines = step.body.split('\n');
