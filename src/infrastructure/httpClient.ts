@@ -1,9 +1,9 @@
 import axios, { AxiosInstance, AxiosRequestConfig, AxiosResponse } from 'axios';
 import { HttpConfig } from '../domain/product.repository';
 
-/** Browser User-Agent pool rotated round-robin; the first entry is the historical default (Chrome 120). */
+/** Browser User-Agent pool rotated round-robin; the first entry is the default (Chrome 140: Windows Chrome 120-131 gets 403 from the Panini WAF). */
 const USER_AGENT_POOL: readonly string[] = [
-    'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36',
+    'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/140.0.0.0 Safari/537.36',
     'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/121.0.0.0 Safari/537.36',
     'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.2 Safari/605.1.15',
     'Mozilla/5.0 (Windows NT 10.0; Win64; x64; rv:121.0) Gecko/20100101 Firefox/121.0',
@@ -18,7 +18,7 @@ const USER_AGENT_POOL: readonly string[] = [
  * Infrastructure layer pattern in Clean Architecture, isolating external HTTP concerns.
  *
  * Transient failures are retried by default: up to 3 retries after the first attempt, with exponential
- * backoff starting at 500 ms and capped at 8 s. Network errors, timeouts, 5xx and 429 responses are retried;
+ * backoff starting at 500 ms and capped at 8 s. Network errors, timeouts, 5xx, 429 and 403 responses are retried (403: the Panini WAF answers it intermittently; with rotation on, the next attempt takes the next User-Agent);
  * other 4xx responses and cancelled requests are not, and errors that do not come from Axios are rethrown unchanged. On 429 and 503, a `Retry-After` header (seconds or HTTP date)
  * replaces the backoff delay, still capped; a past or unparseable value falls back to the backoff. Pass `retry: { maxRetries: 0 }` to disable retries.
  *
@@ -28,7 +28,7 @@ const USER_AGENT_POOL: readonly string[] = [
  * decompressed stream (see the gzip test).
  *
  * The User-Agent rotates round-robin across a pool of browser User-Agents, one per attempt (retries
- * included), starting at Chrome 120. An explicit `userAgent`, or a `User-Agent` entry in `headers`
+ * included), starting at Chrome 140. An explicit `userAgent`, or a `User-Agent` entry in `headers`
  * (any key casing), fixes the value and turns rotation off.
  * 
  * @example
@@ -184,7 +184,7 @@ export class HttpClient {
                 const status = response?.status;
                 const cancelled = status === undefined && axios.isCancel(error);
                 const exceeded = HttpClient.isContentLengthExceeded(error);
-                const retryable = !cancelled && !exceeded && (status === undefined || status === 429 || status >= 500);
+                const retryable = !cancelled && !exceeded && (status === undefined || status === 403 || status === 429 || status >= 500);
                 if (!retryable || attempt >= this.maxRetries) {
                     throw new Error(`HTTP request failed: ${error.message} (${status || 'unknown'})`);
                 }

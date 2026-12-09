@@ -110,7 +110,7 @@ export interface HttpConfig {
     maxContentLength?: number;
 
     /**
-     * Retry policy for transient failures (network errors, 5xx and 429 responses).
+     * Retry policy for transient failures (network errors, 5xx, 429 and 403 responses).
      * Every field is optional; omitted or invalid fields (NaN, Infinity, negative) fall back to the HttpClient defaults.
      */
     retry?: {

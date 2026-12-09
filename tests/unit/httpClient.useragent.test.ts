@@ -9,8 +9,8 @@ jest.mock('axios', () => ({
 
 const axios = require('axios');
 
-const CHROME_120 =
-    'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36';
+const CHROME_140 =
+    'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/140.0.0.0 Safari/537.36';
 
 const okResponse = { data: '<html>ok</html>', status: 200, statusText: 'OK', headers: {}, config: {} };
 
@@ -37,13 +37,13 @@ describe('HttpClient User-Agent rotation', () => {
         axios.isAxiosError = jest.fn().mockImplementation((e: unknown) => typeof e === 'object' && e !== null && 'message' in e);
     });
 
-    it('rotates the User-Agent between consecutive gets, starting at Chrome 120', async () => {
+    it('rotates the User-Agent between consecutive gets, starting at Chrome 140', async () => {
         const client = build();
 
         await client.get('https://example.com/a');
         await client.get('https://example.com/b');
 
-        expect(seen[0]).toBe(CHROME_120);
+        expect(seen[0]).toBe(CHROME_140);
         expect(seen[1]).not.toBe(seen[0]);
         expect(seen[1]).toEqual(expect.any(String));
     });
@@ -138,7 +138,7 @@ describe('HttpClient User-Agent rotation', () => {
         expect(seen.every((ua) => typeof ua === 'string' && ua.length > 0)).toBe(true);
         const poolSize = seen.indexOf(seen[0], 1);
         expect(poolSize).toBeGreaterThan(1);
-        expect(seen[poolSize]).toBe(CHROME_120);
+        expect(seen[poolSize]).toBe(CHROME_140);
         expect(seen.slice(poolSize, poolSize * 2)).toEqual(seen.slice(0, poolSize));
     });
 });

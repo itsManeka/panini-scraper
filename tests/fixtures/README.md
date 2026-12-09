@@ -25,4 +25,4 @@ pre-venda (e `scrapeProduct`).
 ## Aviso
 
 `curl`/`axios` levam **403** do WAF da Panini (`Error 54113`) a partir de varios IPs; so o navegador captura. O
-tratamento do 403 no `httpClient` e outra feature (f791).
+`httpClient` retenta o 403 com o proximo User-Agent do pool (ver CHANGELOG).

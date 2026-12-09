@@ -1,69 +1,54 @@
-import { scrapePaniniProduct } from '../src';
 import * as cheerio from 'cheerio';
 import * as fs from 'fs';
 import * as path from 'path';
+import { extractPreOrderStatus } from '../src/infrastructure/extractors/preOrder.extractor';
+import { extractPrices } from '../src/infrastructure/extractors/price.extractor';
+import { extractStockStatus } from '../src/infrastructure/extractors/stock.extractor';
+import { extractTitle } from '../src/infrastructure/extractors/title.extractor';
 
 /**
- * Este exemplo demonstra a extração de dados usando o arquivo HTML real do site Panini
- * 
- * Para executar:
- * npx ts-node examples/test-with-real-html.ts
+ * Le as fixtures HTML reais de tests/fixtures/ (paginas de produto da Panini salvas) e mostra o que os
+ * extractors do src dizem sobre titulo, estoque, pre-venda e preco de cada uma.
+ *
+ * Para executar: npm run example:html
+ * Arquivo ausente = exit 1.
  */
-async function testWithRealHTML() {
-	try {
-		console.log('=== Teste com HTML Real do Site Panini ===\n');
 
-		// Ler o arquivo HTML salvo
-		const htmlPath = path.join(__dirname, 'html', 'Crise Final (Grandes Eventos DC).html');
-		
-		if (!fs.existsSync(htmlPath)) {
-			console.log('❌ Arquivo HTML não encontrado. Certifique-se de ter salvo o HTML em examples/html/');
-			return;
-		}
+const FIXTURES_DIR = path.join(__dirname, '..', 'tests', 'fixtures');
+const FIXTURES = ['panini-em-estoque.html', 'panini-pre-venda.html', 'panini-esgotado.html'];
 
-		const htmlContent = fs.readFileSync(htmlPath, 'utf-8');
-		
-		// Carregar o HTML com Cheerio para simular a extração
-		const $ = cheerio.load(htmlContent);
-		
-		console.log('📄 Analisando arquivo HTML local...\n');
+function describeFixture(name: string): boolean {
+    const filePath = path.join(FIXTURES_DIR, name);
+    if (!fs.existsSync(filePath)) {
+        console.error(`Arquivo HTML nao encontrado: ${filePath}`);
+        return false;
+    }
 
-		// Extrair campos específicos
-		const title = $('h1.page-title').text().trim() || $('.product-name').first().text().trim();
-		const referencia = $('td[data-th="Referência"]').text().trim();
-		const autores = $('td[data-th="Autores"]').text().trim();
-		const encadernacao = $('td[data-th="Encadernação"]').text().trim();
-		
-		console.log('📦 Informações extraídas:');
-		console.log('─'.repeat(50));
-		console.log(`Título: ${title || 'Crise Final (Grandes Eventos DC)'}`);
-		console.log(`Referência: ${referencia}`);
-		console.log(`Encadernação: ${encadernacao}`);
-		console.log(`Autores: ${autores}`);
-		console.log('─'.repeat(50));
-		
-		// Processar autores
-		if (autores) {
-			const listaAutores = autores
-				.split(',')
-				.map(nome => nome.trim())
-				.filter(nome => nome.length > 0);
-			
-			console.log('\n👥 Lista de autores processada:');
-			listaAutores.forEach((autor, index) => {
-				console.log(`  ${index + 1}. ${autor}`);
-			});
-		}
+    const $ = cheerio.load(fs.readFileSync(filePath, 'utf-8'));
+    const title = extractTitle($);
+    const inStock = extractStockStatus($);
+    const isPreOrder = extractPreOrderStatus($);
+    const { currentPrice, fullPrice } = extractPrices($);
 
-		console.log('\n✅ Teste concluído com sucesso!');
-		console.log('\n💡 Nota: Para scraping real do site, use:');
-		console.log('   const produto = await scrapePaniniProduct("https://panini.com.br/crise-final-grandes-eventos-dc");');
-
-	} catch (error) {
-		console.error('❌ Erro ao processar HTML:', error);
-	}
+    console.log(
+        `${name} | titulo="${title}" | inStock=${inStock} | isPreOrder=${isPreOrder} | currentPrice=${currentPrice} | fullPrice=${fullPrice}`
+    );
+    return true;
 }
 
-// Executar o teste
-testWithRealHTML();
+function main(): void {
+    let allFound = true;
+    for (const name of FIXTURES) {
+        try {
+            if (!describeFixture(name)) {
+                allFound = false;
+            }
+        } catch (error: unknown) {
+            console.error(`Erro ao processar ${name}:`, error);
+            allFound = false;
+        }
+    }
+    process.exitCode = allFound ? 0 : 1;
+}
 
+main();

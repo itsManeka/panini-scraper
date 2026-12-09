@@ -134,6 +134,49 @@ describe('HttpClient retry', () => {
         expect(getMock).toHaveBeenCalledTimes(1);
     });
 
+    it('retries a 403 with the next User-Agent: 403 then 200 resolves 200 and the second attempt sends another User-Agent', async () => {
+        const attempts: unknown[] = [];
+        const instance = { get: jest.fn(), defaults: { timeout: 10000, headers: {} as Record<string, unknown> } };
+        axios.create.mockReturnValue(instance);
+        instance.get
+            .mockImplementationOnce(async () => {
+                attempts.push(instance.defaults.headers['User-Agent']);
+                throw axiosFailure(403);
+            })
+            .mockImplementationOnce(async () => {
+                attempts.push(instance.defaults.headers['User-Agent']);
+                return okResponse;
+            });
+
+        await expect(build().get('https://example.com')).resolves.toEqual(okResponse);
+        expect(attempts).toHaveLength(2);
+        expect(attempts[1]).not.toBe(attempts[0]);
+        expect(sleep).toHaveBeenCalledTimes(1);
+    });
+
+    it('retries a 403 also with a fixed User-Agent (rotation off): the same User-Agent is sent again', async () => {
+        getMock.mockRejectedValueOnce(axiosFailure(403)).mockResolvedValueOnce(okResponse);
+
+        await expect(build({ userAgent: 'X' }).get('https://example.com')).resolves.toEqual(okResponse);
+        expect(getMock).toHaveBeenCalledTimes(2);
+    });
+
+    it('rejects with the 403 error after maxRetries+1 attempts when every attempt is a 403', async () => {
+        getMock.mockRejectedValue(axiosFailure(403));
+
+        await expect(build().get('https://example.com')).rejects.toThrow('HTTP request failed: Request failed (403)');
+        expect(getMock).toHaveBeenCalledTimes(4);
+        expect(sleep).toHaveBeenCalledTimes(3);
+    });
+
+    it('does not retry 404 (regression: 403 is retried, 404 stays single attempt)', async () => {
+        getMock.mockRejectedValue(axiosFailure(404));
+
+        await expect(build().get('https://example.com')).rejects.toThrow('HTTP request failed: Request failed (404)');
+        expect(getMock).toHaveBeenCalledTimes(1);
+        expect(sleep).not.toHaveBeenCalled();
+    });
+
     it('retries axios errors without response and reports unknown when persistent', async () => {
         getMock.mockRejectedValueOnce(axiosFailure()).mockResolvedValueOnce(okResponse);
         await expect(build().get('https://example.com')).resolves.toEqual(okResponse);

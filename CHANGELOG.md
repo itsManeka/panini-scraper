@@ -9,7 +9,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
-- Automatic retry for transient HTTP failures (network errors, timeouts, 5xx and 429 responses) with exponential backoff, honoring `Retry-After` on 429 and 503. Enabled by default (3 retries); configure or disable it with the new optional `retry` field of `HttpConfig`.
+- Automatic retry for transient HTTP failures (network errors, timeouts, 5xx, 429 and 403 responses) with exponential backoff, honoring `Retry-After` on 429 and 503. Enabled by default (3 retries); configure or disable it with the new optional `retry` field of `HttpConfig`.
 - Browser User-Agent rotation: requests without an explicit User-Agent cycle through a pool of browser User-Agents, one per attempt. An explicit `userAgent` or `User-Agent` header keeps the fixed value.
 - Response size limit: response bodies are capped at 5 MB by default (including the decompressed size of gzip responses), configurable with the new optional `maxContentLength` field of `HttpConfig`. A larger response fails with `HTTP request failed` and is not retried.
 - Optional `logger` argument (`Logger` interface, default `console.warn`) on `scrapePaniniProduct`, `scrapePaniniProducts` and `createPaniniScraper`, used to warn when a product id candidate is discarded.
@@ -30,6 +30,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `isPreOrder` no longer turns true from loose "pré-venda" text elsewhere on the page. It is true only when the visible pre-sale label is present or the structured data marks the offer as `PreOrder`.
 - The product id is no longer read from loose "Referência" text anywhere on the page, which could pick up the reference of a related product. Without a structured SKU field, the id now comes from the product URL. The numeric Magento id in `[data-product-id]` is no longer used as the id, and the "Referência" label is removed from the `.sku` text.
 - JSON-LD blocks larger than 256 KB are skipped instead of parsed.
+- Requests were answered with 403 by the Panini WAF when sent with the default User-Agent. The default is now Chrome 140, and a 403 is retried, with the next User-Agent of the pool when rotation is on.
 
 ## [2.0.0] - 2026-11-30
 
