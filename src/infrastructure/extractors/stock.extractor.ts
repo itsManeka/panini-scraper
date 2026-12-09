@@ -1,4 +1,5 @@
 import * as cheerio from 'cheerio';
+import { readProductAvailabilities } from './jsonLdProduct';
 
 type StockSignal = boolean | null;
 
@@ -32,28 +33,6 @@ function readStockFromProductBlock($: cheerio.CheerioAPI): StockSignal {
 	return null;
 }
 
-function findProduct(node: unknown): Record<string, unknown> | null {
-	if (Array.isArray(node)) {
-		for (const item of node) {
-			const found = findProduct(item);
-			if (found) {
-				return found;
-			}
-		}
-		return null;
-	}
-	if (typeof node !== 'object' || node === null) {
-		return null;
-	}
-	const record = node as Record<string, unknown>;
-	const type = record['@type'];
-	const isProduct = type === 'Product' || (Array.isArray(type) && type.includes('Product'));
-	if (isProduct) {
-		return record;
-	}
-	return findProduct(record['@graph']);
-}
-
 function availabilityToSignal(value: unknown): StockSignal {
 	if (typeof value !== 'string') {
 		return null;
@@ -73,24 +52,8 @@ function availabilityToSignal(value: unknown): StockSignal {
  * (nem todos Product, e um pode vir malformado): cada um e lido isolado, sem lancar.
  */
 function readStockFromJsonLd($: cheerio.CheerioAPI): StockSignal {
-	const scripts = $('script[type="application/ld+json"]').toArray();
-	for (const script of scripts) {
-		let data: unknown;
-		try {
-			data = JSON.parse($(script).html() ?? '');
-		} catch {
-			continue;
-		}
-		const product = findProduct(data);
-		if (!product) {
-			continue;
-		}
-		const offers = Array.isArray(product['offers']) ? product['offers'] : [product['offers']];
-		const signals = offers.map(offer =>
-			typeof offer === 'object' && offer !== null
-				? availabilityToSignal((offer as Record<string, unknown>)['availability'])
-				: null
-		);
+	for (const availabilities of readProductAvailabilities($)) {
+		const signals = availabilities.map(availabilityToSignal);
 		if (signals.includes(true)) {
 			return true;
 		}

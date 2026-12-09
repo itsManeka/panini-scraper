@@ -1,46 +1,32 @@
 import * as cheerio from 'cheerio';
+import { readProductAvailabilities } from './jsonLdProduct';
 
 /**
- * Determines if the product is available for pre-order
+ * Sinal 1: `span.infobase-label-presale` visivel. Na PDP real ela fica FORA de `.product-info-main`
+ * (irma da galeria) e so existe como elemento nas paginas de pre-venda, entao nao depende do bloco do produto.
+ */
+function hasVisiblePresaleLabel($: cheerio.CheerioAPI): boolean {
+	const preOrderElement = $('.infobase-label-presale');
+	if (preOrderElement.length === 0) {
+		return false;
+	}
+	const preOrderText = preOrderElement.text().toLowerCase().trim();
+	const display = preOrderElement.css('display');
+	// Check if element exists and is not hidden
+	return preOrderText.includes('pré-venda') && display !== 'none';
+}
+
+/** Sinal 2: JSON-LD `Product` com `offers.availability` PreOrder. */
+function hasPreOrderJsonLd($: cheerio.CheerioAPI): boolean {
+	return readProductAvailabilities($).some(availabilities =>
+		availabilities.some(value => typeof value === 'string' && value.toLowerCase().includes('preorder'))
+	);
+}
+
+/**
+ * Determines if the product is available for pre-order.
+ * Label de pre-venda visivel ou JSON-LD PreOrder. Nao le texto solto do body nem classes sem seletor real.
  */
 export function extractPreOrderStatus($: cheerio.CheerioAPI): boolean {
-	// First, check for specific Panini pre-order class
-	const preOrderElement = $('.infobase-label-presale');
-	if (preOrderElement.length > 0) {
-		const preOrderText = preOrderElement.text().toLowerCase().trim();
-		const display = preOrderElement.css('display');
-		// Check if element exists and is not hidden
-		if (preOrderText.includes('pré-venda') && display !== 'none') {
-			return true;
-		}
-	}
-
-	// Check for other pre-order indicators in specific sections
-	const preOrderSelectors = [
-		'.product-availability',
-		'.availability-info',
-		'.product-status',
-		'.status-info',
-		'.preorder-info'
-	];
-
-	for (const selector of preOrderSelectors) {
-		const element = $(selector);
-		if (element.length > 0) {
-			const text = element.text().toLowerCase();
-			if (text.includes('pré-venda') || text.includes('pre-order') || text.includes('pré-lançamento')) {
-				return true;
-			}
-		}
-	}
-
-	// As a fallback, check for pre-order indicators but be more specific
-	// Only check in product-specific areas, not the entire page
-	const productArea = $('.product-main, .product-info, .product-details').text().toLowerCase();
-	if (productArea) {
-		const preOrderIndicators = ['pré-venda', 'pre-order', 'pré-lançamento'];
-		return preOrderIndicators.some(indicator => productArea.includes(indicator));
-	}
-
-	return false;
+	return hasVisiblePresaleLabel($) || hasPreOrderJsonLd($);
 }

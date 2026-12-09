@@ -327,7 +327,7 @@ describe('PaniniScraperService Integration', () => {
             expect(result.id).toBe('DET123456');
         });
 
-        it('should detect pre-order in product area fallback', async () => {
+        it('should NOT detect pre-order from free text in .product-main (fallback removed, no label nor JSON-LD)', async () => {
             const mockHtml = `
         <html>
           <body>
@@ -350,7 +350,8 @@ describe('PaniniScraperService Integration', () => {
 
             const result = await scraperService.scrapeProduct('https://panini.com.br/produto-pre-venda');
 
-            expect(result.isPreOrder).toBe(true);
+            expect(result.isPreOrder).toBe(false);
+            expect(result.inStock).toBe(true);
         });
 
         it('should handle availability info without pre-order', async () => {
@@ -359,7 +360,7 @@ describe('PaniniScraperService Integration', () => {
           <body>
             <h1>Produto Disponível</h1>
             <div class="price">R$ 29,90</div>
-            <div class="product-availability">Disponível em estoque</div>
+            <div class="product-info-main"><div class="product-info-stock-sku"><div class="stock available"><span>Em estoque</span></div></div></div>
           </body>
         </html>
       `;
@@ -526,13 +527,15 @@ describe('PaniniScraperService Integration', () => {
             expect(result.imageUrl).toBe('https://d2ufo47lrtsv6s.cloudfront.net/product.jpg');
         });
 
-        it('should handle product availability selectors', async () => {
+        it('should handle product availability selectors (JSON-LD Product PreOrder, sem label)', async () => {
             const mockHtml = `
         <html>
+          <head>
+            <script type="application/ld+json">{"@type":"Product","name":"Produto com Status","offers":{"@type":"Offer","availability":"https://schema.org/PreOrder"}}</script>
+          </head>
           <body>
             <h1>Produto com Status</h1>
             <div class="price">R$ 29,90</div>
-            <div class="status-info">pré-venda disponível</div>
           </body>
         </html>
       `;
@@ -548,6 +551,7 @@ describe('PaniniScraperService Integration', () => {
             const result = await scraperService.scrapeProduct('https://panini.com.br/produto-status');
 
             expect(result.isPreOrder).toBe(true);
+            expect(result.inStock).toBe(true);
         });
 
         it('should handle pre-order with display none', async () => {

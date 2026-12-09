@@ -345,13 +345,13 @@ describe('PaniniScraperService Advanced Edge Cases', () => {
             expect(result.isPreOrder).toBe(true);
         });
 
-        it('should handle empty product area in pre-order fallback', async () => {
+        it('should not detect pre-order with empty .product-info-main and no label nor JSON-LD', async () => {
             const mockHtml = `
                 <html>
                     <body>
                         <h1>Empty Area Test</h1>
                         <div class="price">R$ 25,00</div>
-                        <div class="product-main"></div>
+                        <div class="product-info-main"></div>
                         <img src="/test.jpg" />
                     </body>
                 </html>
