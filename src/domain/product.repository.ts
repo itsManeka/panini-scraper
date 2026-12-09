@@ -100,6 +100,19 @@ export interface HttpConfig {
      * If not provided, a realistic browser User-Agent will be used.
      */
     userAgent?: string;
+
+    /**
+     * Retry policy for transient failures (network errors, 5xx and 429 responses).
+     * Every field is optional; omitted fields fall back to the HttpClient defaults.
+     */
+    retry?: {
+        /** Maximum number of retries after the first attempt (default: 3). 0 disables retry. */
+        maxRetries?: number;
+        /** Base delay in milliseconds for the exponential backoff (default: 500). */
+        baseDelayMs?: number;
+        /** Upper bound in milliseconds for any single delay, including Retry-After (default: 8000). */
+        maxDelayMs?: number;
+    };
 }
 
 /**
