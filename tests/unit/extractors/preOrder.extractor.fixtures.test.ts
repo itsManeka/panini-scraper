@@ -148,9 +148,19 @@ describe('extractPreOrderStatus (span.infobase-label-presale visivel + JSON-LD P
 		expect(inStock).toHaveBeenCalledTimes(1);
 	});
 
-	it('formas ($) e ($, logger) de extractPreOrderStatus concordam nas 5 fixtures (sem valor novo fixado)', () => {
-		for (const name of PREORDER_FIXTURES) {
-			expect(extractPreOrderStatus(loadFixture(name), { warn: jest.fn() })).toBe(extractPreOrderStatus(loadFixture(name)));
+	it('formas ($) e ($, logger) de extractPreOrderStatus seguem validas nas 5 fixtures com os resultados fixados', () => {
+		const esperado: Record<string, boolean> = {
+			'panini-em-estoque.html': false,
+			'panini-esgotado.html': false,
+			'panini-pre-venda.html': true,
+			'panini-falso-positivo.html': false,
+			'panini-falso-positivo-2.html': false
+		};
+
+		expect(Object.keys(esperado).sort()).toEqual([...PREORDER_FIXTURES].sort());
+		for (const [name, isPreOrder] of Object.entries(esperado)) {
+			expect(extractPreOrderStatus(loadFixture(name))).toBe(isPreOrder);
+			expect(extractPreOrderStatus(loadFixture(name), { warn: jest.fn() })).toBe(isPreOrder);
 		}
 	});
 });

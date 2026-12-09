@@ -142,23 +142,27 @@ describe('PaniniScraperService le o JSON-LD uma vez por pagina', () => {
 		expect(parseCallsWith(parseSpy, 'hostil-bloco-0')).toBe(1);
 	});
 
+	// pre-venda: label decide a pre-venda e .product-info-main o estoque; 0 leituras prova que o service nao le
+	// o JSON-LD antecipadamente. em-estoque: so o extrator de pre-venda le o bloco, entao o caso so fixa 1 leitura e
+	// 1 warn (nao distingue memoizacao, que e o C2536).
 	it.each([
-		['panini-pre-venda.html', 0],
-		['panini-em-estoque.html', 1]
+		['panini-pre-venda.html', 'sem leitura antecipada no service', 0],
+		['panini-em-estoque.html', 'so o extrator de pre-venda le', 1]
 	])(
-		'C2537 fixture %s com bloco JSON-LD pesado le o bloco no maximo as vezes esperadas (leitor compartilhado)',
-		async (fixture, expectedParses) => {
+		'C2537 fixture %s com 11 blocos JSON-LD (acima do orcamento), %s: %i leitura(s) e o mesmo numero de warn jsonLd',
+		async (fixture, _motivo, expected) => {
+			const blocks = Array.from({ length: 11 }, (_, i) => jsonLdBlock(`pesado-bloco-${i}`)).join('\n');
 			const html = fs
 				.readFileSync(path.join(__dirname, '..', 'fixtures', fixture), 'utf-8')
-				.replace('</body>', `${jsonLdBlock('pesado-marcador-unico')}</body>`);
+				.replace('</body>', `${blocks}</body>`);
 			mockGet(html);
 			const logger = spyLogger();
 			const service = new PaniniScraperService(undefined, logger);
 
 			await service.scrapeProduct(`https://panini.com.br/${fixture}`);
 
-			expect(parseCallsWith(parseSpy, 'pesado-marcador-unico')).toBe(expectedParses);
-			expect(warnedFields(logger)).not.toContain('jsonLd');
+			expect(parseCallsWith(parseSpy, 'pesado-bloco-0')).toBe(expected);
+			expect(warnedFields(logger).filter(f => f === 'jsonLd').length).toBe(expected);
 		}
 	);
 
