@@ -1,7 +1,7 @@
 import * as cheerio from 'cheerio';
 import { Logger } from '../../domain/logger';
 import { consoleLogger } from '../logger';
-import { readProductAvailabilities } from './jsonLdProduct';
+import { createJsonLdReader } from './jsonLdProduct';
 
 /**
  * Sinal 1: `span.infobase-label-presale` visivel. Na PDP real ela fica FORA de `.product-info-main`
@@ -19,8 +19,8 @@ function hasVisiblePresaleLabel($: cheerio.CheerioAPI): boolean {
 }
 
 /** Sinal 2: JSON-LD `Product` com `offers.availability` PreOrder. */
-function hasPreOrderJsonLd($: cheerio.CheerioAPI, logger: Logger): boolean {
-	return readProductAvailabilities($, logger).some(availabilities =>
+function hasPreOrderJsonLd(readJsonLd: () => unknown[][]): boolean {
+	return readJsonLd().some(availabilities =>
 		availabilities.some(value => typeof value === 'string' && value.toLowerCase().includes('preorder'))
 	);
 }
@@ -28,7 +28,12 @@ function hasPreOrderJsonLd($: cheerio.CheerioAPI, logger: Logger): boolean {
 /**
  * Determines if the product is available for pre-order.
  * Label de pre-venda visivel ou JSON-LD PreOrder. Nao le texto solto do body nem classes sem seletor real.
+ * `readJsonLd` e o leitor da pagina (ver `createJsonLdReader`); so e invocado quando a label nao decide.
  */
-export function extractPreOrderStatus($: cheerio.CheerioAPI, logger: Logger = consoleLogger): boolean {
-	return hasVisiblePresaleLabel($) || hasPreOrderJsonLd($, logger);
+export function extractPreOrderStatus(
+	$: cheerio.CheerioAPI,
+	logger: Logger = consoleLogger,
+	readJsonLd: () => unknown[][] = createJsonLdReader($, logger)
+): boolean {
+	return hasVisiblePresaleLabel($) || hasPreOrderJsonLd(readJsonLd);
 }

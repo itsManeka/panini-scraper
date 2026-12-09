@@ -5,6 +5,14 @@ import { extractPreOrderStatus } from '../../../src/infrastructure/extractors/pr
 
 const FIXTURES_DIR = path.join(__dirname, '..', '..', 'fixtures');
 
+const PREORDER_FIXTURES = [
+	'panini-em-estoque.html',
+	'panini-esgotado.html',
+	'panini-pre-venda.html',
+	'panini-falso-positivo.html',
+	'panini-falso-positivo-2.html'
+];
+
 function loadFixture(name: string): cheerio.CheerioAPI {
 	return cheerio.load(fs.readFileSync(path.join(FIXTURES_DIR, name), 'utf8'));
 }
@@ -119,5 +127,30 @@ describe('extractPreOrderStatus (span.infobase-label-presale visivel + JSON-LD P
 
 	it('pagina vazia, sem label nem JSON-LD -> false', () => {
 		expect(extractPreOrderStatus(cheerio.load('<html><body></body></html>'))).toBe(false);
+	});
+
+	it('C2532 pre-venda decidida pela label nao invoca o leitor JSON-LD injetado (0 chamadas)', () => {
+		const readJsonLd = jest.fn(() => [['https://schema.org/InStock']]);
+		const $ = loadFixture('panini-pre-venda.html');
+
+		expect(extractPreOrderStatus($, { warn: jest.fn() }, readJsonLd)).toBe(true);
+		expect(readJsonLd).toHaveBeenCalledTimes(0);
+	});
+
+	it('C2534 sem label de pre-venda usa o leitor injetado exatamente 1x: PreOrder -> true, InStock -> false', () => {
+		const page = cheerio.load('<html><body><h1>X</h1></body></html>');
+		const preOrder = jest.fn(() => [['https://schema.org/PreOrder']]);
+		const inStock = jest.fn(() => [['https://schema.org/InStock']]);
+
+		expect(extractPreOrderStatus(page, { warn: jest.fn() }, preOrder)).toBe(true);
+		expect(preOrder).toHaveBeenCalledTimes(1);
+		expect(extractPreOrderStatus(page, { warn: jest.fn() }, inStock)).toBe(false);
+		expect(inStock).toHaveBeenCalledTimes(1);
+	});
+
+	it('formas ($) e ($, logger) de extractPreOrderStatus concordam nas 5 fixtures (sem valor novo fixado)', () => {
+		for (const name of PREORDER_FIXTURES) {
+			expect(extractPreOrderStatus(loadFixture(name), { warn: jest.fn() })).toBe(extractPreOrderStatus(loadFixture(name)));
+		}
 	});
 });

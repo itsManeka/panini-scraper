@@ -1,7 +1,7 @@
 import * as cheerio from 'cheerio';
 import { Logger } from '../../domain/logger';
 import { consoleLogger } from '../logger';
-import { readProductAvailabilities } from './jsonLdProduct';
+import { createJsonLdReader } from './jsonLdProduct';
 
 type StockSignal = boolean | null;
 
@@ -53,8 +53,8 @@ function availabilityToSignal(value: unknown): StockSignal {
  * Sinal 2: JSON-LD `Product` -> `offers.availability`. A pagina traz varios blocos `ld+json`
  * (nem todos Product, e um pode vir malformado): cada um e lido isolado, sem lancar.
  */
-function readStockFromJsonLd($: cheerio.CheerioAPI, logger: Logger): StockSignal {
-	for (const availabilities of readProductAvailabilities($, logger)) {
+function readStockFromJsonLd(readJsonLd: () => unknown[][]): StockSignal {
+	for (const availabilities of readJsonLd()) {
 		const signals = availabilities.map(availabilityToSignal);
 		if (signals.includes(true)) {
 			return true;
@@ -70,11 +70,16 @@ function readStockFromJsonLd($: cheerio.CheerioAPI, logger: Logger): StockSignal
  * Determines if the product is in stock.
  * Classes do bloco do produto primeiro, JSON-LD de produto depois; sem nenhum sinal, em estoque
  * (contrato antigo mantido). Nunca le o texto do `body`.
+ * `readJsonLd` e o leitor da pagina (ver `createJsonLdReader`); so e invocado quando as classes nao decidem.
  */
-export function extractStockStatus($: cheerio.CheerioAPI, logger: Logger = consoleLogger): boolean {
+export function extractStockStatus(
+	$: cheerio.CheerioAPI,
+	logger: Logger = consoleLogger,
+	readJsonLd: () => unknown[][] = createJsonLdReader($, logger)
+): boolean {
 	const fromBlock = readStockFromProductBlock($);
 	if (fromBlock !== null) {
 		return fromBlock;
 	}
-	return readStockFromJsonLd($, logger) ?? true;
+	return readStockFromJsonLd(readJsonLd) ?? true;
 }

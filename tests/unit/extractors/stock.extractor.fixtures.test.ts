@@ -151,4 +151,40 @@ describe('extractStockStatus (escopado em .product-info-main)', () => {
 		expect($('#product-addtocart-button').attr('disabled')).toBeDefined();
 		expect(extractStockStatus($)).toBe(true);
 	});
+
+	it('C2531 estoque decidido por .product-info-main nao invoca o leitor JSON-LD injetado (0 chamadas)', () => {
+		const readJsonLd = jest.fn(() => [['https://schema.org/OutOfStock']]);
+		const $ = cheerio.load(`<html><body><div class="product-info-main">
+			<div class="stock available"><span>Em estoque</span></div>
+		</div></body></html>`);
+
+		expect(extractStockStatus($, { warn: jest.fn() }, readJsonLd)).toBe(true);
+		expect(readJsonLd).toHaveBeenCalledTimes(0);
+	});
+
+	it('C2533 sem .product-info-main usa o leitor injetado exatamente 1x: InStock -> true, OutOfStock -> false', () => {
+		const page = cheerio.load('<html><body><h1>X</h1></body></html>');
+		const inStock = jest.fn(() => [['https://schema.org/InStock']]);
+		const outOfStock = jest.fn(() => [['https://schema.org/OutOfStock']]);
+
+		expect(extractStockStatus(page, { warn: jest.fn() }, inStock)).toBe(true);
+		expect(inStock).toHaveBeenCalledTimes(1);
+		expect(extractStockStatus(page, { warn: jest.fn() }, outOfStock)).toBe(false);
+		expect(outOfStock).toHaveBeenCalledTimes(1);
+	});
+
+	it('C2535 formas ($) e ($, logger) de extractStockStatus seguem validas nas 5 fixtures com os resultados fixados', () => {
+		const esperado: Record<string, boolean> = {
+			'panini-em-estoque.html': true,
+			'panini-esgotado.html': false,
+			'panini-pre-venda.html': true,
+			'panini-falso-positivo.html': true,
+			'panini-falso-positivo-2.html': true
+		};
+
+		for (const [name, inStock] of Object.entries(esperado)) {
+			expect(extractStockStatus(loadFixture(name))).toBe(inStock);
+			expect(extractStockStatus(loadFixture(name), { warn: jest.fn() })).toBe(inStock);
+		}
+	});
 });
