@@ -7,6 +7,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- Automatic retry for transient HTTP failures (network errors, timeouts, 5xx and 429 responses) with exponential backoff, honoring `Retry-After` on 429. Enabled by default (3 retries); configure or disable it with the new optional `retry` field of `HttpConfig`.
+- Browser User-Agent rotation: requests without an explicit User-Agent cycle through a pool of browser User-Agents, one per attempt. An explicit `userAgent` or `User-Agent` header keeps the fixed value.
+
 ### Fixed
 
 - `inStock` no longer reports in-stock products as out of stock because of the "Fora de estoque" labels of related volumes listed on the same page. Stock is now read only from the main product block, falling back to the page's structured data (JSON-LD `offers.availability`), and defaults to in stock when neither is present.

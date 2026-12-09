@@ -16,6 +16,15 @@ const USER_AGENT_POOL: readonly string[] = [
  * This class encapsulates Axios functionality, providing a clean interface for HTTP operations
  * with support for custom headers, timeouts, and proxy configuration. It follows the
  * Infrastructure layer pattern in Clean Architecture, isolating external HTTP concerns.
+ *
+ * Transient failures are retried by default: up to 3 retries after the first attempt, with exponential
+ * backoff starting at 500 ms and capped at 8 s. Network errors, timeouts, 5xx and 429 responses are retried;
+ * other 4xx responses are not, and errors that do not come from Axios are rethrown unchanged. On 429, a `Retry-After` header (seconds or HTTP date)
+ * replaces the backoff delay, still capped; a past or unparseable value falls back to the backoff. Pass `retry: { maxRetries: 0 }` to disable retries.
+ *
+ * The User-Agent rotates round-robin across a pool of browser User-Agents, one per attempt (retries
+ * included), starting at Chrome 120. An explicit `userAgent`, or a `User-Agent` entry in `headers`
+ * (any key casing), fixes the value and turns rotation off.
  * 
  * @example
  * Basic usage:
@@ -53,9 +62,10 @@ export class HttpClient {
      * 
      * Initializes an Axios instance with browser-like headers to avoid detection
      * as a bot. The default timeout is 15 seconds, and the User-Agent mimics
-     * a modern Chrome browser.
+     * a modern Chrome browser, rotated across the pool unless an explicit User-Agent is given.
      * 
-     * @param config - Optional HTTP configuration options
+     * @param config - Optional HTTP configuration options (`retry` sets the retry policy; defaults in the class documentation)
+     * @param options - Optional test seams; `sleep` replaces the real wait between retries (default: setTimeout)
      */
     constructor(config?: HttpConfig, options?: { sleep?: (ms: number) => Promise<void> }) {
         this.maxRetries = Math.max(0, config?.retry?.maxRetries ?? 3);
@@ -107,6 +117,10 @@ export class HttpClient {
      * 
      * This method wraps Axios's GET functionality, providing consistent error handling
      * by transforming Axios-specific errors into standard Error objects with descriptive messages.
+     *
+     * Transient failures are retried according to the retry policy described on the class. The error thrown
+     * after the last attempt keeps the `HTTP request failed: <message> (<status>)` format, with `unknown` as
+     * the status when no response was received.
      * 
      * @param url - The full URL to fetch
      * @returns A promise that resolves to the Axios response containing the HTML string
@@ -169,6 +183,9 @@ export class HttpClient {
      * which is useful for changing settings like timeout or headers without creating
      * a new client instance. Only the provided configuration options are updated;
      * existing settings remain unchanged.
+     *
+     * Setting `userAgent`, or a `User-Agent` key in `headers`, fixes the User-Agent for subsequent requests and
+     * turns rotation off. The retry policy is fixed at construction and is not changed by this method.
      * 
      * @param config - Configuration options to update (only provided options are changed)
      * 

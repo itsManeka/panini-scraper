@@ -89,7 +89,7 @@ export interface HttpConfig {
         };
     };
 
-    /** Request timeout in milliseconds (default: 10000ms/10s) */
+    /** Request timeout in milliseconds (default: 15000ms/15s) */
     timeout?: number;
 
     /** Custom HTTP headers to include in requests */

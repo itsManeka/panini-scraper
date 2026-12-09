@@ -393,7 +393,7 @@ console.log(entity.toJSON());             // Plain object
 
 ```typescript
 interface HttpConfig {
-  /** Request timeout in milliseconds (default: 10000) */
+  /** Request timeout in milliseconds (default: 15000, i.e. 15 s) */
   timeout?: number;
   
   /** Custom HTTP headers */
@@ -401,6 +401,16 @@ interface HttpConfig {
   
   /** Custom user agent string */
   userAgent?: string;
+
+  /** Retry policy for network errors, timeouts, 5xx and 429 responses */
+  retry?: {
+    /** Retries after the first attempt (default: 3); 0 disables retry */
+    maxRetries?: number;
+    /** Base delay of the exponential backoff in ms (default: 500) */
+    baseDelayMs?: number;
+    /** Cap for any single delay, including Retry-After, in ms (default: 8000) */
+    maxDelayMs?: number;
+  };
   
   /** Proxy configuration */
   proxy?: {
@@ -413,6 +423,12 @@ interface HttpConfig {
   };
 }
 ```
+
+### Retries and User-Agent
+
+Transient failures are retried automatically: network errors, timeouts, 5xx and 429 responses get up to 3 retries after the first attempt, with exponential backoff starting at 500 ms and capped at 8 s. On 429, a `Retry-After` header (seconds or HTTP date) replaces the backoff delay, still capped. Other 4xx responses are not retried. To disable retries, pass `retry: { maxRetries: 0 }`.
+
+Without an explicit User-Agent, each request attempt sends a different browser User-Agent, cycling through a pool. Setting `userAgent`, or a `User-Agent` header, keeps that value for every request instead.
 
 ## 🧪 Testing
 
