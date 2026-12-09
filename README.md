@@ -393,7 +393,7 @@ console.log(entity.toJSON());             // Plain object
 
 ```typescript
 interface HttpConfig {
-  /** Request timeout in milliseconds (default: 10000) */
+  /** Request timeout in milliseconds (default: 15000, i.e. 15 s) */
   timeout?: number;
   
   /** Custom HTTP headers */
@@ -401,6 +401,19 @@ interface HttpConfig {
   
   /** Custom user agent string */
   userAgent?: string;
+
+  /** Retry policy for network errors, timeouts, 5xx, 429 and 403 responses */
+  retry?: {
+    /** Retries after the first attempt (default: 3); 0 disables retry */
+    maxRetries?: number;
+    /** Base delay of the exponential backoff in ms (default: 500) */
+    baseDelayMs?: number;
+    /** Cap for any single delay, including Retry-After, in ms (default: 8000) */
+    maxDelayMs?: number;
+  };
+
+  /** Maximum response body size in bytes (default: 5242880, 5 MB); larger responses are rejected */
+  maxContentLength?: number;
   
   /** Proxy configuration */
   proxy?: {
@@ -412,6 +425,33 @@ interface HttpConfig {
     };
   };
 }
+```
+
+### Retries and User-Agent
+
+Transient failures are retried automatically: network errors, timeouts, 5xx, 429 and 403 responses get up to 3 retries after the first attempt, with exponential backoff starting at 500 ms and capped at 8 s. On 429 and 503, a `Retry-After` header (seconds or HTTP date) replaces the backoff delay, still capped. A 403 is retried because the Panini site answers it intermittently; with the User-Agent pool on, the retry goes out with the next User-Agent. Other 4xx responses and cancelled requests are not retried. Invalid retry values (`NaN`, `Infinity`, negative or non-numeric) fall back to the defaults, and `maxRetries` is capped at 10. To disable retries, pass `retry: { maxRetries: 0 }`.
+
+Without an explicit User-Agent, each request attempt sends a different browser User-Agent, cycling through a pool. Setting `userAgent`, or a `User-Agent` header, keeps that value for every request instead.
+
+### Response size limit
+
+Response bodies are capped at 5 MB by default (`maxContentLength`, also applied to the decompressed size of gzip responses). A larger response fails with `HTTP request failed` and is not retried. Invalid values (`NaN`, `Infinity`, zero, negative or non-numeric) fall back to the default; the cap cannot be disabled. JSON-LD blocks larger than 256 KB are skipped without being parsed.
+
+### Field sanitization, product id validation and logger
+
+Scraped fields are sanitized against hostile or malformed pages: an over-long title is truncated to 300 characters; an over-long format, contributors block or name, more than 30 contributors, an implausible price (above 1,000,000 or not finite) and an image URL that is not absolute `http(s)` or exceeds 2048 characters are discarded, and the next candidate is tried. Image lookup skips `<script>` blocks above 64 KB and reads at most 256 KB of scripts per page; structured data (JSON-LD) reading is limited to 10 `Product` blocks and 1 MB per lookup.
+
+The product id (`id`) must be 1 to 64 characters, start with a letter or digit and contain only letters, digits, `-` and `_`. A candidate that breaks this rule is discarded and the next source is tried (reference cell, `data-sku`, `.sku` text, details table, then the URL slug); if none is valid, the id is `panini-<timestamp>`. The `.sku` text has its `Referência`, `SKU` or `Código` label removed first (`SKU` and `Código` only with `:` or a space followed by a digit, so `SKU123` stays as is).
+
+Each discarded id or field value, skipped script and exhausted budget emits a warning through the optional `logger` argument of `scrapePaniniProduct`, `scrapePaniniProducts` and `createPaniniScraper` (default: `console.warn`). The warning carries the source or field, the length and at most 8 sanitized characters of the discarded value, never the whole value. Pass your own `Logger` to route it, or a no-op to silence it:
+
+```typescript
+import { createPaniniScraper, Logger } from 'panini-scraper';
+
+const logger: Logger = { warn: (message, meta) => myLogger.warn(message, meta) };
+const scrape = createPaniniScraper({ timeout: 5000 }, logger);
+
+const quiet = createPaniniScraper(undefined, { warn() {} });
 ```
 
 ## 🧪 Testing
@@ -472,7 +512,8 @@ src/
 │   └── scrapeProduct.usecase.ts
 └── infrastructure/      # External implementations
     ├── httpClient.ts
-    └── paniniScraper.service.ts
+    ├── paniniScraper.service.ts
+    └── extractors/          # Pure extraction functions (title, price, format, ...)
 ```
 
 ### Layer Responsibilities
@@ -488,14 +529,14 @@ We welcome contributions! Please see our contributing guidelines:
 ### How to Contribute
 
 1. **Fork** the repository
-2. **Create** a feature branch (`git checkout -b feature/amazing-feature`)
+2. **Create** a feature branch from `dev` (`git checkout -b feature/amazing-feature dev`)
 3. **Make** your changes following our coding standards
 4. **Add** tests for your changes
 5. **Run** the test suite (`npm test`)
 6. **Ensure** test coverage remains above 80%
-7. **Commit** your changes (`git commit -m 'Add amazing feature'`)
+7. **Commit** your changes using Conventional Commits (`git commit -m 'feat: add amazing feature'`); commitlint checks the message on commit
 8. **Push** to the branch (`git push origin feature/amazing-feature`)
-9. **Open** a Pull Request
+9. **Open** a Pull Request targeting `dev` (not `main`)
 
 ### Code Quality Standards
 
@@ -530,7 +571,9 @@ npm run build
 
 ### For Maintainers
 
-Releases are manual: bump `version` in `package.json` and add the entry to `CHANGELOG.md` in the same PR; merge to `main` publishes the new version through the `publish.yml` workflow (tag `v<version>` and GitHub Release are created after the publish).
+The version comes from the first `## [X.Y.Z]` heading in `CHANGELOG.md` (`## [Unreleased]` is ignored). `package.json` `version` must match it, or the publish job fails. Work branches start from `dev`; a release is a PR from `dev` to `main`, and merging it publishes the version through the `publish.yml` workflow. After the publish, the workflow creates the annotated tag `v<version>` on the released commit and the GitHub Release, with the CHANGELOG section as its notes. If the tag `v<version>` already exists on the same commit, the workflow skips the publish; on a different commit, it fails.
+
+Commits follow Conventional Commits; commitlint runs through husky and rejects messages that do not match. The commit type does not set the version.
 
 Publishing uses npm Trusted Publishing (OIDC), so no npm token is stored in GitHub. The package's Trusted Publisher on npmjs.com (Settings -> Trusted Publisher -> GitHub Actions) must match the workflow exactly:
 
@@ -539,10 +582,10 @@ Publishing uses npm Trusted Publishing (OIDC), so no npm token is stored in GitH
 - Workflow: `publish.yml`
 - Environment: `npm-publish` (GitHub Environment restricted to the `main` branch)
 
-If the publish succeeds but the tag or the GitHub Release step fails, re-running the workflow publishes nothing and creates neither. Create them by hand from the released commit:
+If the publish succeeds but the tag or the GitHub Release step fails, a re-run fails at the publish step (the version already exists on npm) and creates neither. Create them by hand from the released commit; once the tag is on that commit, later runs skip:
 
 ```bash
-git tag v<version> <commit>
+git tag -a v<version> <commit> -m "Release v<version>"
 git push origin v<version>
 gh release create v<version> --verify-tag --title "Release v<version>" --notes "<CHANGELOG entry>"
 ```
@@ -644,8 +687,8 @@ console.log(entity.discountPercentage);
 
 - Some product pages may have different HTML structures
 - Image URLs might be placeholders for new products
-- Pre-order detection depends on Portuguese text patterns
-- Stock status is inferred from page content
+- Pre-order detection depends on the site's pre-sale label or on the page's structured data (JSON-LD)
+- Stock status is read from the main product block and the page's structured data; when neither is present, the product is assumed to be in stock
 
 ## 📝 Changelog
 

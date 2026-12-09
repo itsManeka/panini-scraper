@@ -3,7 +3,8 @@ import { HttpClient } from '../../src/infrastructure/httpClient';
 // Mock axios module
 jest.mock('axios', () => ({
     create: jest.fn(),
-    isAxiosError: jest.fn()
+    isAxiosError: jest.fn(),
+    isCancel: jest.fn().mockReturnValue(false)
 }));
 
 // Import axios after mocking
@@ -36,8 +37,9 @@ describe('HttpClient', () => {
         it('should create HttpClient with default configuration', () => {
             expect(axios.create).toHaveBeenCalledWith({
                 timeout: 15000,
+                maxContentLength: 5 * 1024 * 1024,
                 headers: {
-                    'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36',
+                    'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/140.0.0.0 Safari/537.36',
                     'Accept': 'text/html,application/xhtml+xml,application/xml;q=0.9,image/avif,image/webp,image/apng,*/*;q=0.8',
                     'Accept-Language': 'pt-BR,pt;q=0.9,en;q=0.8',
                     'Accept-Encoding': 'gzip, deflate, br',
@@ -51,6 +53,14 @@ describe('HttpClient', () => {
                     'Cache-Control': 'max-age=0'
                 }
             });
+        });
+
+        it('default User-Agent (no userAgent in config) is Chrome 140, not the Chrome 120 the Panini WAF answers with 403', () => {
+            new HttpClient();
+
+            const sentUa = axios.create.mock.calls[axios.create.mock.calls.length - 1][0].headers['User-Agent'];
+            expect(sentUa).toBe('Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/140.0.0.0 Safari/537.36');
+            expect(sentUa).not.toContain('Chrome/120.0.0.0');
         });
 
         it('should create HttpClient with custom configuration', () => {
@@ -72,6 +82,7 @@ describe('HttpClient', () => {
 
             expect(axios.create).toHaveBeenCalledWith({
                 timeout: 5000,
+                maxContentLength: 5 * 1024 * 1024,
                 headers: {
                     'User-Agent': 'Custom Agent',
                     'Accept': 'text/html,application/xhtml+xml,application/xml;q=0.9,image/avif,image/webp,image/apng,*/*;q=0.8',
@@ -125,6 +136,7 @@ describe('HttpClient', () => {
 
             mockAxiosInstance.get.mockRejectedValue(axiosError);
             axios.isAxiosError = jest.fn().mockReturnValue(true);
+            httpClient = new HttpClient(undefined, { sleep: () => Promise.resolve() });
 
             await expect(httpClient.get('https://example.com'))
                 .rejects

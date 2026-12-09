@@ -25,7 +25,7 @@ Clean Architecture (domain -> use cases -> infrastructure).
 src/
   domain/          product.entity.ts, product.repository.ts
   usecases/        scrapeProduct.usecase.ts
-  infrastructure/  httpClient.ts, paniniScraper.service.ts
+  infrastructure/  httpClient.ts, paniniScraper.service.ts, extractors/ (title, price, format, contributors, productId, image, stock, preOrder)
   interfaces/      tipos de interface
 ```
 
@@ -55,6 +55,14 @@ npm run lint          # ESLint 9 (flat config)
 - TypeScript strict, Clean Architecture, SOLID
 - Testes unitarios + integracao
 - Cobertura minima de 80% (threshold em `jest.config.ts`)
+
+## Release
+
+- Versao vem do primeiro `## [X.Y.Z]` do `CHANGELOG.md` (Keep a Changelog; `## [Unreleased]` e ignorado). O `package.json.version` deve igualar essa versao; divergencia falha o job de publish.
+- Branch de trabalho nasce de `dev`; o release e o PR `dev` -> `main`, que publica ao entrar na `main`. Tag `v<versao>` no mesmo commit = skip; em outro commit = falha.
+- Tag anotada e GitHub Release (notas = secao do CHANGELOG) sao criados depois do publish.
+- Publicacao no npm por Trusted Publishing (OIDC), sem token, no environment `npm-publish`, com provenance.
+- Commits em Conventional Commits: commitlint + husky (`commit-msg`) recusam mensagem fora do padrao. O tipo do commit nao define a versao.
 
 ## Indice
 
