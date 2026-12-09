@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [2.1.0] - 2026-12-09
+
 ### Added
 
 - Automatic retry for transient HTTP failures (network errors, timeouts, 5xx, 429 and 403 responses) with exponential backoff, honoring `Retry-After` on 429 and 503. Enabled by default (3 retries); configure or disable it with the new optional `retry` field of `HttpConfig`.
