@@ -125,6 +125,7 @@ describe('HttpClient', () => {
 
             mockAxiosInstance.get.mockRejectedValue(axiosError);
             axios.isAxiosError = jest.fn().mockReturnValue(true);
+            httpClient = new HttpClient(undefined, { sleep: () => Promise.resolve() });
 
             await expect(httpClient.get('https://example.com'))
                 .rejects

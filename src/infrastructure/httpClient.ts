@@ -31,6 +31,10 @@ import { HttpConfig } from '../domain/product.repository';
 export class HttpClient {
     /** Internal Axios instance used for making HTTP requests */
     private readonly client: AxiosInstance;
+    private readonly maxRetries: number;
+    private readonly baseDelayMs: number;
+    private readonly maxDelayMs: number;
+    private readonly sleep: (ms: number) => Promise<void>;
 
     /**
      * Creates a new HttpClient instance with the specified configuration.
@@ -41,7 +45,12 @@ export class HttpClient {
      * 
      * @param config - Optional HTTP configuration options
      */
-    constructor(config?: HttpConfig) {
+    constructor(config?: HttpConfig, options?: { sleep?: (ms: number) => Promise<void> }) {
+        this.maxRetries = Math.max(0, config?.retry?.maxRetries ?? 3);
+        this.baseDelayMs = config?.retry?.baseDelayMs ?? 500;
+        this.maxDelayMs = config?.retry?.maxDelayMs ?? 8000;
+        this.sleep = options?.sleep ?? ((ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms)));
+
         const axiosConfig: AxiosRequestConfig = {
             timeout: config?.timeout || 15000,
             headers: {
@@ -90,17 +99,41 @@ export class HttpClient {
      * ```
      */
     async get(url: string): Promise<AxiosResponse<string>> {
-        try {
-            return await this.client.get<string>(url);
-        } catch (error: unknown) {
-            if (axios.isAxiosError(error)) {
-                const axiosError = error as any;
-                const message = axiosError.message;
-                const status = axiosError.response?.status || 'unknown';
-                throw new Error(`HTTP request failed: ${message} (${status})`);
+        for (let attempt = 0; ; attempt++) {
+            try {
+                return await this.client.get<string>(url);
+            } catch (error: unknown) {
+                if (!axios.isAxiosError(error)) {
+                    throw error;
+                }
+                const response = (error as { response?: { status?: number; headers?: Record<string, unknown> } }).response;
+                const status = response?.status;
+                const retryable = status === undefined || status === 429 || status >= 500;
+                if (!retryable || attempt >= this.maxRetries) {
+                    throw new Error(`HTTP request failed: ${error.message} (${status || 'unknown'})`);
+                }
+                await this.sleep(this.computeDelay(attempt, status === 429 ? response?.headers : undefined));
             }
-            throw error;
         }
+    }
+
+    /** Delay before the next attempt: Retry-After (429) wins over the exponential backoff; both capped. */
+    private computeDelay(attempt: number, headers?: Record<string, unknown>): number {
+        const retryAfterMs = headers ? this.parseRetryAfter(headers['retry-after']) : undefined;
+        const delay = retryAfterMs !== undefined ? retryAfterMs : this.baseDelayMs * Math.pow(2, attempt);
+        return Math.min(delay, this.maxDelayMs);
+    }
+
+    private parseRetryAfter(value: unknown): number | undefined {
+        if (typeof value !== 'string' && typeof value !== 'number') {
+            return undefined;
+        }
+        const text = String(value).trim();
+        if (/^\d+(\.\d+)?$/.test(text)) {
+            return Number(text) * 1000;
+        }
+        const date = Date.parse(text);
+        return Number.isNaN(date) ? undefined : Math.max(0, date - Date.now());
     }
 
     /**
