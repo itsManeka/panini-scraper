@@ -1,6 +1,9 @@
 import { test } from 'node:test';
 import assert from 'node:assert';
-import { readFileSync } from 'node:fs';
+import process from 'node:process';
+import { spawnSync } from 'node:child_process';
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
@@ -200,6 +203,52 @@ test('C2473 package.json x CHANGELOG mismatch fails citing both versions; tag is
   assert.match(release.body, /awk -v h="## \[\$VERSION_NUMBER\]"/);
   assert.match(release.body, /CHANGELOG\.md > "\$RUNNER_TEMP\/release-notes\.md"/);
   assert.doesNotMatch(release.body, /latest changes from the main branch/);
+});
+
+/** Linha `awk` das notas do Release, extraida do passo Create GitHub Release. */
+function releaseAwkLine() {
+  const steps = parseSteps(parseJobs(readWorkflow()).publish);
+  const release = steps[stepIndex(steps, 'Create GitHub Release')];
+  const line = release.body.split('\n').find((l) => /^\s*awk\b/.test(l));
+  assert.ok(line, 'awk das notas ausente no passo Create GitHub Release');
+  return line;
+}
+
+test('release notes awk fails (END guard) when the CHANGELOG section is missing', () => {
+  assert.match(releaseAwkLine(), /END\s*\{\s*if\s*\(\s*!f\s*\)\s*exit 1\s*\}/, 'awk sem guard END{if(!f)exit 1}');
+});
+
+test('release notes awk exits non-zero on a CHANGELOG without the section and zero with it', () => {
+  const probe = spawnSync('awk', ['BEGIN{exit 0}']);
+  assert.ok(!probe.error, 'awk indisponivel no PATH (o runner do CI e o Git Bash tem)');
+  const dir = mkdtempSync(join(tmpdir(), 'awk-notes-'));
+  try {
+    const run = (changelog) => {
+      writeFileSync(join(dir, 'CHANGELOG.md'), changelog, 'utf8');
+      const cmd = releaseAwkLine().trim().replace('> "$RUNNER_TEMP/release-notes.md"', '');
+      return spawnSync('sh', ['-c', cmd], {
+        cwd: dir,
+        encoding: 'utf8',
+        env: { ...process.env, VERSION_NUMBER: '9.9.9' },
+      });
+    };
+    assert.notStrictEqual(run('## [Unreleased]\n\n## [1.0.0]\n- x\n').status, 0);
+    const ok = run('## [Unreleased]\n\n## [9.9.9] - 2026-01-01\n- nota\n\n## [1.0.0]\n- x\n');
+    assert.strictEqual(ok.status, 0);
+    assert.match(ok.stdout, /- nota/);
+  } finally {
+    rmSync(dir, { recursive: true });
+  }
+});
+
+test('publish job serializes runs with job-level concurrency group npm-publish, no cancel-in-progress', () => {
+  const jobs = parseJobs(readWorkflow());
+  assert.match(
+    jobs.publish,
+    /^ {4}concurrency:\n {6}group: npm-publish\n {6}cancel-in-progress: false$/m,
+    'concurrency do job publish ausente ou alterado',
+  );
+  assert.doesNotMatch(topLevel(readWorkflow()), /concurrency/, 'concurrency nao pode ficar no nivel do workflow');
 });
 
 test('publish job never interpolates step outputs inside run scripts', () => {

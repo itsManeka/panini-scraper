@@ -524,6 +524,51 @@ describe('parseChangelogVersion', () => {
     });
   });
 
+  describe('Flag sem valor no fim dos argumentos', () => {
+    /** Roda o CLI com um CHANGELOG valido e os args dados; devolve o resultado do spawn. */
+    function runWithArgs(extraArgs) {
+      const tmpDir = mkdtempSync(join(tmpdir(), 'cli-trailing-'));
+      try {
+        const changelogPath = join(tmpDir, 'CHANGELOG.md');
+        writeFileSync(changelogPath, '## [1.0.0]', 'utf-8');
+        return spawnSync(
+          process.execPath,
+          ['./read-changelog-version.mjs', changelogPath, ...extraArgs],
+          { cwd: __dirname, encoding: 'utf-8' },
+        );
+      } finally {
+        rmSync(tmpDir, { recursive: true });
+      }
+    }
+
+    test('--head-sha como ultimo argumento (sem valor) exits 1 citando a flag, sem saida', () => {
+      const result = runWithArgs(['--existing-tag-sha', 'abc', '--head-sha']);
+      assert.strictEqual(result.status, 1);
+      assert.match(result.stderr, /--head-sha/);
+      assert.strictEqual(result.stdout, '');
+    });
+
+    test('--existing-tag-sha como ultimo argumento (sem valor) exits 1 citando a flag, sem saida', () => {
+      const result = runWithArgs(['--head-sha', 'abc', '--existing-tag-sha']);
+      assert.strictEqual(result.status, 1);
+      assert.match(result.stderr, /--existing-tag-sha/);
+      assert.strictEqual(result.stdout, '');
+    });
+
+    test('--head-sha seguido de outra flag exits 1 sem consumir a flag como valor', () => {
+      const result = runWithArgs(['--head-sha', '--existing-tag-sha', 'abc']);
+      assert.strictEqual(result.status, 1);
+      assert.match(result.stderr, /--head-sha/);
+      assert.strictEqual(result.stdout, '');
+    });
+
+    test("--existing-tag-sha '' explicito com --head-sha abc continua dando action=create", () => {
+      const result = runWithArgs(['--existing-tag-sha', '', '--head-sha', 'abc']);
+      assert.strictEqual(result.status, 0);
+      assert.match(result.stdout, /action=create/);
+    });
+  });
+
   describe('CHANGELOG do panini (leitura real e heading invalido)', () => {
     // C2468: CHANGELOG.md real do panini: [Unreleased] no topo, `## [2.0.0] - 2026-11-30` -> version 2.0.0
     test('C2468: CHANGELOG real do panini retorna 2.0.0 com [Unreleased] no topo', () => {
