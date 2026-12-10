@@ -62,6 +62,14 @@ test('C2548 checkout has no ref and nothing references the pull request head', (
   }
 });
 
+test('checkout does not persist the token (persist-credentials: false)', () => {
+  const checkouts = parseSteps().filter((s) => /uses:\s*actions\/checkout@/.test(s.body));
+  assert.ok(checkouts.length >= 1, 'passo actions/checkout ausente');
+  for (const s of checkouts) {
+    assert.match(s.body, /^\s*persist-credentials:\s*false\s*$/m, `checkout "${s.name}" sem persist-credentials: false`);
+  }
+});
+
 test('C2549 no step installs dependencies or runs npx', () => {
   for (const s of parseSteps()) {
     assert.doesNotMatch(
