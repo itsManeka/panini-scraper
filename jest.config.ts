@@ -69,7 +69,7 @@ const config: Config = {
     restoreMocks: true,
 
     // Limit workers to avoid resource exhaustion
-    maxWorkers: 1
+    maxWorkers: 3
 };
 
 export default config;
