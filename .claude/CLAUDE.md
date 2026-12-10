@@ -62,6 +62,7 @@ npm run lint          # ESLint 9 (flat config)
 - Branch de trabalho nasce de `dev`; o release e o PR `dev` -> `main`, que publica ao entrar na `main`. Tag `v<versao>` no mesmo commit = skip; em outro commit = falha.
 - Tag anotada e GitHub Release (notas = secao do CHANGELOG) sao criados depois do publish.
 - Publicacao no npm por Trusted Publishing (OIDC), sem token, no environment `npm-publish`, com provenance.
+- PR para `main` so de `dev` ou `hotfix/*` do mesmo repo: o check `pr-source-guard` (`pull_request_target`, script da base) reprova o resto.
 - Commits em Conventional Commits: commitlint + husky (`commit-msg`) recusam mensagem fora do padrao. O tipo do commit nao define a versao.
 
 ## Indice

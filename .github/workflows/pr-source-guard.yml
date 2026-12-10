@@ -1,0 +1,41 @@
+name: PR Source Guard
+
+# Validacao de origem de PR: branch head deve ser 'dev' ou 'hotfix/*' quando o alvo e 'main'.
+# Decisao em scripts/check-pr-source.mjs.
+#
+# Neste repo publico o check e uma BARREIRA (required check da protection de main). Por isso o gatilho e
+# pull_request_target: o workflow e o script vem SEMPRE da base, e um PR nao consegue alterar o guard que o avalia.
+# Regras de seguranca (travadas em scripts/pr-source-guard-workflow.test.mjs):
+#   - checkout sem `ref:` (default = base); o head do PR nunca e baixado nem executado;
+#   - sem install de dependencias;
+#   - head chega so por `env`, nunca interpolado em `run`.
+# Trocar para `pull_request` exige carregar o script da base (`ref: base.sha`).
+
+on:
+  pull_request_target:
+    types: [opened, synchronize, reopened, edited]
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  pr-source-guard:
+    name: pr-source-guard
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout base
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Setup Node.js
+        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version-file: '.nvmrc'
+
+      - name: Validate PR source
+        env:
+          HEAD_REF: ${{ github.head_ref }}
+          BASE_REF: ${{ github.base_ref }}
+          HEAD_REPO: ${{ github.event.pull_request.head.repo.full_name }}
+          BASE_REPO: ${{ github.repository }}
+        run: node scripts/check-pr-source.mjs
