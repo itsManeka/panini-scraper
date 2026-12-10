@@ -67,6 +67,6 @@ npm run lint          # ESLint 9 (flat config)
 
 ## Indice
 
-- [Skills](skills/INDEX.md) — add-scraper, run-tests
+- [add-scraper](skills/add-scraper/SKILL.md) — skill para adicionar novo scraper/parser
 
 Agente de implementacao deste repo: `developer --stack=scraper`.

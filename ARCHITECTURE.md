@@ -222,8 +222,7 @@ src/
 
 ### ✅ Testability
 
-- **95%+ test coverage**
-- **100 passing tests**
+- **Minimum of 80% test coverage**, enforced by Jest (`jest.config.ts`)
 - **Unit tests** for isolated components
 - **Integration tests** for complete flows
 - **Dependency Injection** enables mocking
@@ -307,7 +306,7 @@ export class ProductEntity {
 - All components have unit tests
 - Integration tests for complete flows
 - Mocking enabled by dependency injection
-- 95%+ code coverage
+- Minimum of 80% code coverage, enforced by Jest
 
 ### Easy to Understand
 - Clear layer separation
@@ -327,7 +326,7 @@ This project demonstrates:
 - ✅ **Clean Architecture** with proper layer separation
 - ✅ **SOLID Principles** throughout the codebase
 - ✅ **Clean Code** practices for readability
-- ✅ **High Test Coverage** (95%+)
+- ✅ **Enforced Test Coverage** (80% minimum)
 - ✅ **Type Safety** with TypeScript
 - ✅ **Maintainability** through good design
 - ✅ **Professional Documentation**

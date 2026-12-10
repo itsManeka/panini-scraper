@@ -11,7 +11,7 @@ A powerful and elegant TypeScript library for scraping product information from 
 - **Batch Scraping**: Scrape multiple products in a single call with automatic error handling
 - **Clean Architecture**: Organized codebase following SOLID principles and separation of concerns
 - **TypeScript First**: Full type safety with comprehensive TypeScript definitions
-- **Well Tested**: 95%+ test coverage with unit and integration tests
+- **Well Tested**: unit and integration tests, with an enforced minimum of 80% coverage
 - **High Performance**: Efficient HTML parsing with Cheerio and HTTP requests with Axios
 - **Flexible Configuration**: Configurable HTTP client with proxy support and custom headers
 - **Detailed Error Handling**: Specific error types for different failure scenarios with partial results support
@@ -470,11 +470,7 @@ npm run test:watch
 
 ### Test Coverage
 
-The library maintains high test coverage standards:
-- **Statements**: 95%+
-- **Branches**: 85%+
-- **Functions**: 100%
-- **Lines**: 95%+
+Jest enforces a minimum of 80% for statements, branches, functions and lines (`coverageThreshold` in `jest.config.ts`); `npm run test:coverage` fails below it.
 
 ## 🔒 Error Types
 

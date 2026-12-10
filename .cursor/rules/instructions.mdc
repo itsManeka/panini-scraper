@@ -5,9 +5,9 @@
 This is a TypeScript library for scraping Panini Brasil product information. It follows Clean Architecture principles and is designed as a reusable npm package.
 
 **Project Type**: TypeScript Library (not an API or CLI)
-**Version**: 1.1.0
+**Version**: see `package.json` (must match the first release in `CHANGELOG.md`)
 **Architecture**: Clean Architecture with SOLID principles
-**Test Coverage Requirement**: Minimum 80% (currently 95%+)
+**Test Coverage Requirement**: Minimum 80% (`coverageThreshold` in `jest.config.ts`)
 
 ## Core Principles
 
@@ -126,7 +126,6 @@ ALL public APIs MUST have comprehensive JSDoc:
 ### Coverage Requirements
 
 - Minimum **80%** coverage on all metrics
-- Aim for **95%+** on critical paths
 - **100%** coverage on domain entities
 
 ### Test Naming
