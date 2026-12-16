@@ -43,6 +43,40 @@ test('ci.yml has concurrency, timeout-minutes in every job and persist-credentia
   assert.strictEqual(text.split('persist-credentials: false').length - 1, checkouts, 'checkout sem persist-credentials: false');
 });
 
+/** Bloco de cada job (chave com 2 espacos de indentacao) sob `jobs:`. */
+function jobBlocks(text) {
+  const lines = text.split(/\r?\n/);
+  const blocks = {};
+  let current = null;
+  for (const line of lines.slice(lines.indexOf('jobs:') + 1)) {
+    if (/^\S/.test(line)) break;
+    const header = /^ {2}([A-Za-z0-9_-]+):\s*$/.exec(line);
+    if (header) {
+      current = header[1];
+      blocks[current] = [];
+    } else if (current) {
+      blocks[current].push(line);
+    }
+  }
+  return Object.fromEntries(Object.entries(blocks).map(([name, body]) => [name, body.join('\n')]));
+}
+
+test('ci.yml cancels in-progress runs only on pull_request (never a literal true)', () => {
+  const top = topLevel(readCi());
+  assert.match(top, /^ {2}cancel-in-progress: \$\{\{ github\.event_name == 'pull_request' \}\}$/m);
+  assert.doesNotMatch(top, /cancel-in-progress: true/);
+});
+
+test('ci.yml weekly schedule runs only the audit job', () => {
+  const jobs = jobBlocks(readCi());
+  assert.deepEqual(Object.keys(jobs).sort(), ['audit', 'build', 'test']);
+  for (const name of ['test', 'build']) {
+    assert.match(jobs[name], /^ {4}if: github\.event_name != 'schedule'$/m, `job ${name} roda no cron`);
+  }
+  assert.doesNotMatch(jobs.audit, /^ {4}if:/m, 'audit precisa rodar no cron');
+  assert.match(jobs.audit, /run: npm ci --ignore-scripts$/m, 'audit instala sem scripts de ciclo de vida');
+});
+
 test('ci.yml exists next to publish.yml', () => {
   assert.ok(existsSync(join(WORKFLOWS, 'ci.yml')));
   assert.ok(existsSync(join(WORKFLOWS, 'publish.yml')));
