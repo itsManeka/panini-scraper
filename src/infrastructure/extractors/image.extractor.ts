@@ -2,6 +2,7 @@ import * as cheerio from 'cheerio';
 import { Logger } from '../../domain/logger';
 import { consoleLogger } from '../logger';
 import { warnDiscarded } from './fieldGuard';
+import { JsonLdProduct, JsonLdProductsReader, createJsonLdProductsReader } from './jsonLdProduct';
 
 const PANINI_BASE_URL = 'https://panini.com.br';
 
@@ -11,6 +12,62 @@ const MAX_IMAGE_URL_LENGTH = 2048;
 const MAX_SCRIPT_LENGTH = 64 * 1024;
 /** Orcamento total de bytes de `<script>` analisados por pagina. */
 const MAX_SCRIPTS_TOTAL_LENGTH = 256 * 1024;
+
+/** Teto de candidatos de imagem lidos do `image` do JSON-LD por pagina (entrada hostil: array enorme). */
+const MAX_JSON_LD_IMAGE_CANDIDATES = 20;
+
+/** Campo `url` de JSON generico em `<script>` so vale se parecer imagem (extensao ou CDN de imagem). */
+const IMAGE_PATH_PATTERN = /\.(jpg|jpeg|png|webp)$/i;
+
+/** Junta as URLs candidatas do `image` do JSON-LD: string, array de string/`ImageObject` ou `ImageObject` (`url`). */
+function collectImageCandidates(value: unknown, out: string[], depth = 0): void {
+	if (out.length >= MAX_JSON_LD_IMAGE_CANDIDATES || depth > 2) {
+		return;
+	}
+	if (typeof value === 'string') {
+		out.push(value);
+	} else if (Array.isArray(value)) {
+		for (const item of value) {
+			collectImageCandidates(item, out, depth + 1);
+		}
+	} else if (typeof value === 'object' && value !== null) {
+		const url = (value as Record<string, unknown>)['url'];
+		if (typeof url === 'string') {
+			out.push(url);
+		}
+	}
+}
+
+function jsonLdImageCandidates(products: JsonLdProduct[]): string[] {
+	const candidates: string[] = [];
+	for (const product of products) {
+		collectImageCandidates(product.image, candidates);
+	}
+	return candidates;
+}
+
+function isExternalImage(src: string): boolean {
+	const lower = src.toLowerCase();
+	return lower.includes('cloudfront') || lower.includes('amazonaws.com');
+}
+
+/** Endpoint REST nunca e foto de produto, venha de que campo vier. */
+function isRestEndpoint(src: string): boolean {
+	return src.toLowerCase().includes('/rest/');
+}
+
+/** `url` de JSON generico: so vale com extensao de imagem no path ou host de CDN de imagem, e sem `logo`. */
+function isImageLikeUrl(candidate: string): boolean {
+	if (candidate.toLowerCase().includes('logo')) {
+		return false;
+	}
+	try {
+		const parsed = new URL(candidate);
+		return IMAGE_PATH_PATTERN.test(parsed.pathname) || isExternalImage(parsed.hostname);
+	} catch {
+		return false;
+	}
+}
 
 /**
  * Aceita o candidato so se couber no teto e usar http(s); senao avisa (sem o valor inteiro) e devolve false.
@@ -28,11 +85,26 @@ function isAcceptableImage(src: string, logger: Logger, warned: Set<string>): bo
 }
 
 /**
- * Extracts the main product image URL
+ * Extracts the main product image URL.
+ * Ordem: (0) `image` do JSON-LD decide sozinho quando tem candidato valido e nenhum e cloudfront/amazonaws
+ * (primeiro nao placeholder; so placeholder = `''`); (1) `<img>` cloudfront/amazonaws; (2) primeiro `image`
+ * valido do JSON-LD; (3) heuristicas de pagina (scripts, seletores, containers, ultimo recurso).
+ * `readProducts` e o leitor de JSON-LD da pagina (ver `createJsonLdProductsReader`).
  */
-export function extractImageUrl($: cheerio.CheerioAPI, logger: Logger = consoleLogger): string {
+export function extractImageUrl(
+	$: cheerio.CheerioAPI,
+	logger: Logger = consoleLogger,
+	readProducts: JsonLdProductsReader = createJsonLdProductsReader($, logger)
+): string {
 	const warned = new Set<string>();
 	const accept = (src: string): boolean => isAcceptableImage(src, logger, warned);
+
+	const jsonLdImages = jsonLdImageCandidates(readProducts()).filter(accept);
+	const jsonLdPhoto = jsonLdImages.find(src => !isPlaceholderImage(src));
+	if (jsonLdImages.length > 0 && !jsonLdImages.some(isExternalImage)) {
+		return jsonLdPhoto ?? '';
+	}
+
 	// First, look for external image sources that are not placeholders
 	const externalImageSources = [
 		'img[src*="cloudfront"]',
@@ -76,6 +148,10 @@ export function extractImageUrl($: cheerio.CheerioAPI, logger: Logger = consoleL
 
 	if (foundExternalImage) {
 		return foundExternalImage;
+	}
+
+	if (jsonLdPhoto) {
+		return jsonLdPhoto;
 	}
 
 	// Try to find real image URLs in JavaScript content
@@ -159,11 +235,12 @@ export function extractImageUrl($: cheerio.CheerioAPI, logger: Logger = consoleL
 
 		for (const src of srcAttributes) {
 			if (src && !isPlaceholderImage(src)) {
-				// Skip navigation and logo images
-				if (!src.includes('logo') &&
-					!src.includes('nav') &&
-					!src.includes('icon') &&
-					!src.includes('banner') &&
+				// Skip navigation and logo images (sem diferenciar caixa: `BANNER_*.jpg`)
+				const lowerSrc = src.toLowerCase();
+				if (!lowerSrc.includes('logo') &&
+					!lowerSrc.includes('nav') &&
+					!lowerSrc.includes('icon') &&
+					!lowerSrc.includes('banner') &&
 					(src.includes('.jpg') || src.includes('.jpeg') || src.includes('.png') || src.includes('.webp'))) {
 
 					const absoluteSrc = src.startsWith('/') ? PANINI_BASE_URL + src : src;
@@ -232,7 +309,8 @@ function tryConstructImageUrl($: cheerio.CheerioAPI, logger: Logger, accept: (sr
 								if (!isPlaceholderImage(imageUrl) &&
 									(imageUrl.includes('http') || imageUrl.startsWith('/'))) {
 									const candidate = imageUrl.startsWith('/') ? PANINI_BASE_URL + imageUrl : imageUrl;
-									if (accept(candidate)) {
+									const imageLike = field !== 'url' || isImageLikeUrl(candidate);
+									if (imageLike && !isRestEndpoint(candidate) && accept(candidate)) {
 										foundImageReference = candidate;
 										return false; // Break
 									}
@@ -262,6 +340,8 @@ function tryConstructImageUrl($: cheerio.CheerioAPI, logger: Logger, accept: (sr
 			// Filter out placeholders and social media images
 			const validImages = cdnImageMatch.filter(url =>
 				!isPlaceholderImage(url) &&
+				!url.toLowerCase().includes('logo') &&
+				!isRestEndpoint(url) &&
 				!url.includes('facebook.com') &&
 				!url.includes('twitter.com') &&
 				!url.includes('instagram.com')

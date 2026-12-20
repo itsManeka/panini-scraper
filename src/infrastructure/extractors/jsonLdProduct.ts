@@ -35,15 +35,28 @@ const MAX_BLOCKS = 10;
 const MAX_TOTAL_BYTES = 1024 * 1024;
 
 /**
- * Nos `script[type="application/ld+json"]` da pagina, devolve o `offers[].availability` de cada
- * `Product`, um array por bloco com Product. A pagina traz varios blocos (nem todos Product, e um pode vir
+ * Um bloco JSON-LD `Product`, com os campos crus (sem validar): `availabilities` = `offers[].availability`;
+ * `image` e `isbn` = o valor de `Product.image` / `Product.isbn` como veio (cada consumidor valida o seu).
+ */
+export interface JsonLdProduct {
+	availabilities: unknown[];
+	image: unknown;
+	isbn: unknown;
+}
+
+/** Leitor preguicoso e memoizado dos blocos `Product` de uma pagina (ver `createJsonLdProductsReader`). */
+export type JsonLdProductsReader = () => JsonLdProduct[];
+
+/**
+ * Nos `script[type="application/ld+json"]` da pagina, devolve um item por bloco `Product` (`availabilities`,
+ * `image`, `isbn`). A pagina traz varios blocos (nem todos Product, e um pode vir
  * malformado ou acima de `MAX_BLOCK_BYTES`): cada um e lido isolado, sem lancar. Estourado o orcamento
  * (`MAX_BLOCKS` blocos ou `MAX_TOTAL_BYTES` somados), os blocos restantes sao ignorados com 1 warn.
- * O orcamento vale por chamada. O service cria 1 leitor por pagina (`createJsonLdReader`), entao a pagina e lida
- * 1 vez e gera no maximo 1 warn; chamadas diretas a esta funcao mantem orcamento proprio.
+ * O orcamento vale por chamada. O service cria 1 leitor por pagina (`createJsonLdProductsReader`), entao a pagina
+ * e lida 1 vez e gera no maximo 1 warn; chamadas diretas a esta funcao mantem orcamento proprio.
  */
-export function readProductAvailabilities($: cheerio.CheerioAPI, logger: Logger = consoleLogger): unknown[][] {
-	const result: unknown[][] = [];
+export function readJsonLdProducts($: cheerio.CheerioAPI, logger: Logger = consoleLogger): JsonLdProduct[] {
+	const result: JsonLdProduct[] = [];
 	let blocksRead = 0;
 	let bytesRead = 0;
 	for (const script of $('script[type="application/ld+json"]').toArray()) {
@@ -73,24 +86,49 @@ export function readProductAvailabilities($: cheerio.CheerioAPI, logger: Logger 
 			continue;
 		}
 		const offers = Array.isArray(product['offers']) ? product['offers'] : [product['offers']];
-		result.push(
-			offers.map(offer =>
+		result.push({
+			availabilities: offers.map(offer =>
 				typeof offer === 'object' && offer !== null ? (offer as Record<string, unknown>)['availability'] : undefined
-			)
-		);
+			),
+			image: product['image'],
+			isbn: product['isbn']
+		});
 	}
 	return result;
 }
 
 /**
- * Leitor preguicoso e memoizado para uma pagina: a 1a chamada faz `readProductAvailabilities` (com o orcamento
+ * Nos blocos `Product` da pagina, devolve o `offers[].availability` de cada um, um array por bloco.
+ * Derivado de `readJsonLdProducts` (mesmo orcamento e mesmo warn).
+ */
+export function readProductAvailabilities($: cheerio.CheerioAPI, logger: Logger = consoleLogger): unknown[][] {
+	return readJsonLdProducts($, logger).map(product => product.availabilities);
+}
+
+/**
+ * Leitor preguicoso e memoizado para uma pagina: a 1a chamada faz `readJsonLdProducts` (com o orcamento
  * dela) e as seguintes devolvem o mesmo array. O estado fica na closure, nao no modulo; criar o leitor nao le a pagina.
+ * Disponibilidade, pre-venda, imagem e isbn leem desse mesmo leitor: a pagina e parseada 1 vez e avisa 1 vez.
+ */
+export function createJsonLdProductsReader($: cheerio.CheerioAPI, logger: Logger = consoleLogger): JsonLdProductsReader {
+	let cached: JsonLdProduct[] | undefined;
+	return () => {
+		if (cached === undefined) {
+			cached = readJsonLdProducts($, logger);
+		}
+		return cached;
+	};
+}
+
+/**
+ * Leitor memoizado so de `availabilities` (`unknown[][]`), derivado do leitor de produtos da pagina.
  */
 export function createJsonLdReader($: cheerio.CheerioAPI, logger: Logger = consoleLogger): () => unknown[][] {
+	const readProducts = createJsonLdProductsReader($, logger);
 	let cached: unknown[][] | undefined;
 	return () => {
 		if (cached === undefined) {
-			cached = readProductAvailabilities($, logger);
+			cached = readProducts().map(product => product.availabilities);
 		}
 		return cached;
 	};

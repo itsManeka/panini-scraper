@@ -178,3 +178,127 @@ describe('extractImageUrl (sanidade de imageUrl)', () => {
 		expect(logger.warn).toHaveBeenCalledTimes(0);
 	});
 });
+
+const MEDIA_URL = 'https://panini.com.br/media/catalog/product/m/o/foto.jpg';
+const MEDIA_URL_2 = 'https://panini.com.br/media/catalog/product/m/o/foto_2.jpg';
+const PLACEHOLDER_URL =
+	'https://panini.com.br/media/catalog/product/placeholder/default/panini-placeholder.png?optimize=medium';
+const CF_JSON_LD = 'https://d14d9vp3wdof84.cloudfront.net/image/1/image_a/-S897-f.webp';
+const CF_IMG = 'https://d14d9vp3wdof84.cloudfront.net/image/1/image_a/-S350-FWEBP';
+const NEIGHBOR_IMG = 'https://d14d9vp3wdof84.cloudfront.net/image/2/image_b/-S135-FWEBP';
+
+function ldPage(image: unknown, body = ''): cheerio.CheerioAPI {
+	const product = { '@type': 'Product', name: 'Produto', ...(image === undefined ? {} : { image }) };
+	return cheerio.load(
+		`<html><head><script type="application/ld+json">${JSON.stringify(product)}</script></head><body>${body}</body></html>`
+	);
+}
+
+const NEIGHBOR_BLOCK = `<div class="volume-container-wrapper"><img alt="Proximo volume" src="${NEIGHBOR_IMG}"></div>`;
+
+describe('extractImageUrl (image do JSON-LD Product)', () => {
+	it('C3223 JSON-LD com foto em /media e volume vizinho cloudfront: o /media do JSON-LD vence', () => {
+		const $ = ldPage([MEDIA_URL], NEIGHBOR_BLOCK);
+
+		expect(extractImageUrl($, { warn: jest.fn() })).toBe(MEDIA_URL);
+	});
+
+	it('C3224 JSON-LD so com placeholder e volume vizinho cloudfront: imageUrl vazio', () => {
+		const $ = ldPage([PLACEHOLDER_URL], NEIGHBOR_BLOCK);
+
+		expect(extractImageUrl($, { warn: jest.fn() })).toBe('');
+	});
+
+	it('C3226 JSON-LD cloudfront e <img> cloudfront no corpo: o <img> vence', () => {
+		const $ = ldPage([CF_JSON_LD], `<div class="gallery-placeholder"><img src="${CF_IMG}"></div>`);
+
+		expect(extractImageUrl($, { warn: jest.fn() })).toBe(CF_IMG);
+	});
+
+	it('C3227 JSON-LD cloudfront sem <img> cloudfront e com <script> com -S350-FWEBP: o -S897-f.webp do JSON-LD vence', () => {
+		const product = JSON.stringify({ '@type': 'Product', name: 'Produto', image: [CF_JSON_LD] });
+		const $ = cheerio.load(
+			`<html><head><script>var gallery = {"image":"${CF_IMG}"};</script>` +
+				`<script type="application/ld+json">${product}</script></head><body></body></html>`
+		);
+
+		expect(extractImageUrl($, { warn: jest.fn() })).toBe(CF_JSON_LD);
+	});
+
+	it('C3228 image como string: devolve a propria URL', () => {
+		expect(extractImageUrl(ldPage(MEDIA_URL), { warn: jest.fn() })).toBe(MEDIA_URL);
+	});
+
+	it('C3229 image em array com o 1o placeholder e o 2o em /media: devolve o 2o', () => {
+		expect(extractImageUrl(ldPage([PLACEHOLDER_URL, MEDIA_URL_2]), { warn: jest.fn() })).toBe(MEDIA_URL_2);
+	});
+
+	it('C3230 image como ImageObject com url: devolve a url', () => {
+		expect(extractImageUrl(ldPage({ '@type': 'ImageObject', url: MEDIA_URL }), { warn: jest.fn() })).toBe(MEDIA_URL);
+		expect(
+			extractImageUrl(ldPage([{ '@type': 'ImageObject', url: MEDIA_URL_2 }]), { warn: jest.fn() })
+		).toBe(MEDIA_URL_2);
+	});
+
+	it('C3231 candidatos hostis (nao http, javascript:, acima de 2048) e depois um valido: o valido, 1 warn por descartado', () => {
+		const logger = { warn: jest.fn() };
+		const tooLong = `https://panini.com.br/media/${'a'.repeat(2048)}.jpg`;
+		const $ = ldPage(['ftp://panini.com.br/foto.jpg', 'javascript:alert(1)', tooLong, MEDIA_URL]);
+
+		expect(extractImageUrl($, logger)).toBe(MEDIA_URL);
+		expect(logger.warn).toHaveBeenCalledTimes(3);
+		const fields = logger.warn.mock.calls.map(call => (call[1] as { field: string }).field);
+		expect(fields).toEqual(['imageUrl', 'imageUrl', 'imageUrl']);
+		expect(JSON.stringify(logger.warn.mock.calls)).not.toContain(tooLong);
+	});
+
+	it('C3225 sem image no JSON-LD, so offers.url, Organization, logo e /rest/ em <script>: nunca devolve pagina, logo nem /rest/', () => {
+		const logger = { warn: jest.fn() };
+		const product = {
+			'@type': 'Product',
+			name: 'Produto',
+			offers: { '@type': 'Offer', url: 'https://panini.com.br/produto', availability: 'https://schema.org/InStock' }
+		};
+		const organization = {
+			'@type': 'Organization',
+			url: 'https://panini.com.br/',
+			logo: 'https://panini.com.br/media/logo/stores/1/panini-logo.png'
+		};
+		const $ = cheerio.load(
+			`<html><head>
+			<script type="application/ld+json">${JSON.stringify(product)}</script>
+			<script type="application/ld+json">${JSON.stringify(organization)}</script>
+			<script>var cfg = {"url":"/rest/default/V1/products-render-info?searchCriteria=1"};</script>
+			<script>var site = {"url":"https://panini.com.br/rest/V1/products-render-info"};</script>
+			</head><body><p>sem imagem</p></body></html>`
+		);
+
+		const image = extractImageUrl($, logger);
+
+		expect(image).toBe('');
+		expect(image).not.toBe('https://panini.com.br/');
+		expect(image).not.toContain('panini-logo');
+		expect(image).not.toContain('/rest/');
+	});
+
+	it('C3232 campo url de JSON generico em <script> so vale com extensao de imagem ou host de CDN, e sem logo', () => {
+		const script = (json: string): cheerio.CheerioAPI => cheerio.load(`<html><body><script>var a = ${json};</script></body></html>`);
+
+		expect(extractImageUrl(script('{"url":"https://panini.com.br/"}'), { warn: jest.fn() })).toBe('');
+		expect(
+			extractImageUrl(script('{"url":"https://panini.com.br/media/logo/panini-logo.png"}'), { warn: jest.fn() })
+		).toBe('');
+		expect(
+			extractImageUrl(script('{"url":"https://example.cloudfront.net/image.png"}'), { warn: jest.fn() })
+		).toBe('https://example.cloudfront.net/image.png');
+		expect(
+			extractImageUrl(script('{"url":"https://example.cloudfront.net/image/1/-S350-FWEBP"}'), { warn: jest.fn() })
+		).toBe('https://example.cloudfront.net/image/1/-S350-FWEBP');
+	});
+
+	it('C3258 pagina sem JSON-LD Product cuja unica imagem e BANNER_*.jpg em /media: imageUrl vazio (filtro ignora caixa)', () => {
+		const $ = page('<img src="/media/panini/category/BANNER_225X293_MSP.jpg">');
+
+		expect(extractImageUrl($, { warn: jest.fn() })).toBe('');
+	});
+});
