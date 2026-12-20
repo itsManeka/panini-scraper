@@ -8,7 +8,7 @@ import {
 } from '../domain/product.repository';
 import { Logger } from '../domain/logger';
 import { consoleLogger } from './logger';
-import { HttpClient } from './httpClient';
+import { HttpClient, HttpRequestError } from './httpClient';
 import { extractTitle } from './extractors/title.extractor';
 import { extractPrices } from './extractors/price.extractor';
 import { extractPreOrderStatus } from './extractors/preOrder.extractor';
@@ -71,12 +71,9 @@ export class PaniniScraperService implements ProductRepository {
 
 			return product.toJSON();
 		} catch (error: unknown) {
-			if (error instanceof ProductEntity) {
-				throw error;
-			}
-
 			const errorMessage = error instanceof Error ? error.message : 'Unknown error occurred';
-			throw new ProductScrapingError(`Failed to scrape product: ${errorMessage}`, url);
+			const statusCode = error instanceof HttpRequestError ? error.statusCode : undefined;
+			throw new ProductScrapingError(`Failed to scrape product: ${errorMessage}`, url, statusCode);
 		}
 	}
 

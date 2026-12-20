@@ -1,4 +1,4 @@
-import { HttpClient } from '../../src/infrastructure/httpClient';
+import { HttpClient, HttpRequestError } from '../../src/infrastructure/httpClient';
 import { HttpConfig } from '../../src/domain/product.repository';
 
 jest.mock('axios', () => ({
@@ -285,5 +285,71 @@ describe('HttpClient retry', () => {
         ).rejects.toThrow('(500)');
 
         expect(sleep.mock.calls.map((c) => c[0])).toEqual([500, 1000, 1200]);
+    });
+
+    describe('statusCode of the thrown error', () => {
+        const failure = async (client: HttpClient): Promise<HttpRequestError> => {
+            const caught: unknown = await client.get('https://example.com').then(
+                () => undefined,
+                (error: unknown) => error
+            );
+            expect(caught).toBeInstanceOf(HttpRequestError);
+            return caught as HttpRequestError;
+        };
+
+        it('403 after the retries are exhausted -> statusCode 403', async () => {
+            getMock.mockRejectedValue(axiosFailure(403));
+
+            const error = await failure(build());
+
+            expect(error.statusCode).toBe(403);
+            expect(error.message).toBe('HTTP request failed: Request failed (403)');
+            expect(getMock).toHaveBeenCalledTimes(4);
+        });
+
+        it('429 after the retries are exhausted -> statusCode 429', async () => {
+            getMock.mockRejectedValue(axiosFailure(429));
+
+            const error = await failure(build());
+
+            expect(error.statusCode).toBe(429);
+            expect(getMock).toHaveBeenCalledTimes(4);
+        });
+
+        it('503 after the retries are exhausted -> statusCode 503', async () => {
+            getMock.mockRejectedValue(axiosFailure(503));
+
+            const error = await failure(build());
+
+            expect(error.statusCode).toBe(503);
+            expect(getMock).toHaveBeenCalledTimes(4);
+        });
+
+        it('404 mocked axios response -> statusCode 404 in a single attempt', async () => {
+            getMock.mockRejectedValue(axiosFailure(404));
+
+            const error = await failure(build());
+
+            expect(error.statusCode).toBe(404);
+            expect(error.message).toContain('(404)');
+            expect(getMock).toHaveBeenCalledTimes(1);
+        });
+
+        it('error without response (network, cancelled, maxContentLength) -> statusCode undefined and message ends in (unknown)', async () => {
+            const cancelled = { message: 'canceled', __CANCEL__: true };
+            axios.isCancel = jest.fn().mockImplementation((e: unknown) => e === cancelled);
+            const exceeded = { message: 'maxContentLength size of 10 exceeded', code: 'ERR_BAD_RESPONSE' };
+            const cases = [axiosFailure(undefined), cancelled, exceeded];
+
+            for (const rejection of cases) {
+                getMock.mockReset();
+                getMock.mockRejectedValue(rejection);
+
+                const error = await failure(build());
+
+                expect(error.statusCode).toBeUndefined();
+                expect(error.message.endsWith('(unknown)')).toBe(true);
+            }
+        });
     });
 });
