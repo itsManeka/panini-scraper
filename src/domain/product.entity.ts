@@ -206,7 +206,7 @@ export class ProductEntity implements Product {
      * ```
      */
     toJSON(): Product {
-        return {
+        const json: Product = {
             title: this.title,
             fullPrice: this.fullPrice,
             currentPrice: this.currentPrice,
@@ -216,9 +216,15 @@ export class ProductEntity implements Product {
             url: this.url,
             format: this.format,
             contributors: this.contributors,
-            id: this.id,
-            stockDetermined: this.stockDetermined,
-            isbn: this.isbn
+            id: this.id
         };
+        // Optional fields are omitted (not set to undefined) so the plain object has only the keys that carry data
+        if (this.stockDetermined !== undefined) {
+            json.stockDetermined = this.stockDetermined;
+        }
+        if (this.isbn !== undefined) {
+            json.isbn = this.isbn;
+        }
+        return json;
     }
 }

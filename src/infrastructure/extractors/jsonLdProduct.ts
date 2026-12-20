@@ -124,7 +124,14 @@ export function createJsonLdProductsReader($: cheerio.CheerioAPI, logger: Logger
  * Leitor memoizado so de `availabilities` (`unknown[][]`), derivado do leitor de produtos da pagina.
  */
 export function createJsonLdReader($: cheerio.CheerioAPI, logger: Logger = consoleLogger): () => unknown[][] {
-	const readProducts = createJsonLdProductsReader($, logger);
+	return createAvailabilitiesReader(createJsonLdProductsReader($, logger));
+}
+
+/**
+ * Leitor memoizado de `availabilities` (`unknown[][]`, um array por bloco `Product`) derivado de um leitor de
+ * produtos ja existente: nao le a pagina de novo, so reaproveita o que `readProducts` devolve.
+ */
+export function createAvailabilitiesReader(readProducts: JsonLdProductsReader): () => unknown[][] {
 	let cached: unknown[][] | undefined;
 	return () => {
 		if (cached === undefined) {

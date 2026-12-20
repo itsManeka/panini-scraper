@@ -450,7 +450,7 @@ Scraped fields are sanitized against hostile or malformed pages: an over-long ti
 
 The product id (`id`) must be 1 to 64 characters, start with a letter or digit and contain only letters, digits, `-` and `_`. A candidate that breaks this rule is discarded and the next source is tried (reference cell, `data-sku`, `.sku` text, details table, then the URL slug); if none is valid, the id is `panini-<digits>`. That fallback changes between reads of the same page, so do not use it as a key. The `.sku` text has its `Referência`, `SKU` or `Código` label removed first (`SKU` and `Código` only with `:` or a space followed by a digit, so `SKU123` stays as is).
 
-Each discarded id or field value, skipped script and exhausted budget emits a warning through the optional `logger` argument of `scrapePaniniProduct`, `scrapePaniniProducts` and `createPaniniScraper` (default: `console.warn`). The warning carries the source or field, the length and at most 8 sanitized characters of the discarded value, never the whole value. Pass your own `Logger` to route it, or a no-op to silence it:
+Each discarded id or field value, skipped script and exhausted budget emits a warning (at most 5 for discarded image URLs per page) through the optional `logger` argument of `scrapePaniniProduct`, `scrapePaniniProducts` and `createPaniniScraper` (default: `console.warn`). The warning carries the source or field, the length and at most 8 sanitized characters of the discarded value, never the whole value. Pass your own `Logger` to route it, or a no-op to silence it:
 
 ```typescript
 import { createPaniniScraper, Logger } from 'panini-scraper';

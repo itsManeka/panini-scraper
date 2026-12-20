@@ -14,7 +14,7 @@ import { extractPrices } from './extractors/price.extractor';
 import { extractPreOrderStatus } from './extractors/preOrder.extractor';
 import { extractStockSignal } from './extractors/stock.extractor';
 import { extractIsbn } from './extractors/isbn.extractor';
-import { createJsonLdProductsReader } from './extractors/jsonLdProduct';
+import { createAvailabilitiesReader, createJsonLdProductsReader } from './extractors/jsonLdProduct';
 import { extractImageUrl } from './extractors/image.extractor';
 import { extractFormat } from './extractors/format.extractor';
 import { extractContributors } from './extractors/contributors.extractor';
@@ -50,7 +50,7 @@ export class PaniniScraperService implements ProductRepository {
 			const title = this.extractTitle($);
 			const { fullPrice, currentPrice } = extractPrices($, this.logger);
 			const readProducts = createJsonLdProductsReader($, this.logger);
-			const readJsonLd = () => readProducts().map(product => product.availabilities);
+			const readJsonLd = createAvailabilitiesReader(readProducts);
 			const isPreOrder = extractPreOrderStatus($, this.logger, readJsonLd);
 			const { inStock, determined: stockDetermined } = extractStockSignal($, this.logger, readJsonLd);
 			const isbn = extractIsbn(readProducts);

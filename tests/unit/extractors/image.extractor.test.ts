@@ -296,6 +296,80 @@ describe('extractImageUrl (image do JSON-LD Product)', () => {
 		).toBe('https://example.cloudfront.net/image/1/-S350-FWEBP');
 	});
 
+	it('C3260 image do JSON-LD com /rest/ e logo do site antes da foto: devolve a foto; so com os dois e sem outra imagem: vazio', () => {
+		const rest = 'https://panini.com.br/rest/default/V1/x.jpg';
+		const logo = 'https://panini.com.br/media/logo/stores/1/panini-logo_2_2_1.png';
+		const photo = 'https://panini.com.br/media/catalog/product/f/o/foto.jpg';
+
+		expect(extractImageUrl(ldPage([rest, logo, photo]), { warn: jest.fn() })).toBe(photo);
+		expect(extractImageUrl(ldPage([rest, logo]), { warn: jest.fn() })).toBe('');
+	});
+
+	it('C3261 foto com logo dentro de palavra (prologo.jpg) vale no JSON-LD e em <script>', () => {
+		const photo = 'https://panini.com.br/media/catalog/product/p/r/prologo.jpg';
+
+		expect(extractImageUrl(ldPage([photo]), { warn: jest.fn() })).toBe(photo);
+		expect(extractImageUrl(page(`<script>var a = "${photo}";</script>`), { warn: jest.fn() })).toBe(photo);
+		expect(
+			extractImageUrl(page('<script>var a = "https://panini.com.br/media/logo/stores/1/panini-logo.png";</script>'), {
+				warn: jest.fn()
+			})
+		).toBe('');
+	});
+
+	it('C3266 logo2.png, logo@2x.png e logoPanini.png sao descartados no JSON-LD, em <script> e em <img> local; prologo.jpg e catalogo.jpg valem', () => {
+		const base = 'https://panini.com.br/media/catalog/product/x/y/';
+		for (const name of ['logo2.png', 'logo@2x.png', 'logoPanini.png']) {
+			expect(extractImageUrl(ldPage([base + name]), { warn: jest.fn() })).toBe('');
+			expect(extractImageUrl(page(`<script>var a = "${base + name}";</script>`), { warn: jest.fn() })).toBe('');
+			expect(extractImageUrl(page(`<img src="/media/catalog/product/x/y/${name}">`), { warn: jest.fn() })).toBe('');
+		}
+		for (const name of ['prologo.jpg', 'catalogo.jpg']) {
+			expect(extractImageUrl(ldPage([base + name]), { warn: jest.fn() })).toBe(base + name);
+			expect(extractImageUrl(page(`<script>var a = "${base + name}";</script>`), { warn: jest.fn() })).toBe(base + name);
+			expect(extractImageUrl(page(`<img src="/media/catalog/product/x/y/${name}">`), { warn: jest.fn() })).toBe(base + name);
+		}
+	});
+
+	it('C3263 image com 25 candidatos hostis: a foto da 21a posicao em diante nao e lida (teto 20); aninhado alem da profundidade 2 e ignorado; nada lanca', () => {
+		const hostile = Array.from({ length: 20 }, (_unused, index) => `https://panini.com.br/rest/V1/${index}.jpg`);
+		// sem extensao: as heuristicas de <script> (que leem o proprio bloco JSON-LD) nao a encontram sozinhas
+		const photo = 'https://panini.com.br/media/catalog/product/f/o/foto-sem-extensao';
+		const beyondCap = [...hostile, photo, ...hostile.slice(0, 4)];
+		const atCap = [...hostile.slice(0, 19), photo, ...hostile.slice(0, 5)];
+
+		expect(() => extractImageUrl(ldPage(beyondCap), { warn: jest.fn() })).not.toThrow();
+		expect(extractImageUrl(ldPage(beyondCap), { warn: jest.fn() })).toBe('');
+		expect(extractImageUrl(ldPage(atCap), { warn: jest.fn() })).toBe(photo);
+
+		expect(() => extractImageUrl(ldPage([[[photo]]]), { warn: jest.fn() })).not.toThrow();
+		expect(extractImageUrl(ldPage([[[photo]]]), { warn: jest.fn() })).toBe('');
+		expect(extractImageUrl(ldPage([[photo]]), { warn: jest.fn() })).toBe(photo);
+	});
+
+	it('C3264 JSON-LD /media com "cloudfront" so na query e volume vizinho cloudfront: a foto do JSON-LD (o host decide)', () => {
+		const withQuery = `${MEDIA_URL}?x=cloudfront`;
+		const lookalikeHost = 'https://notcloudfront.net/product/foto.jpg';
+
+		expect(extractImageUrl(ldPage([withQuery], NEIGHBOR_BLOCK), { warn: jest.fn() })).toBe(withQuery);
+		expect(extractImageUrl(ldPage([lookalikeHost], NEIGHBOR_BLOCK), { warn: jest.fn() })).toBe(lookalikeHost);
+	});
+
+	it('C3265 20 candidatos de imagem invalidos distintos: exatamente 5 avisos de imageUrl; com 3 invalidos: 3 avisos', () => {
+		const invalid = (count: number): string[] =>
+			Array.from({ length: count }, (_unused, index) => `ftp://panini.com.br/${index}.jpg`);
+
+		const many = { warn: jest.fn() };
+		expect(extractImageUrl(ldPage(invalid(20)), many)).toBe('');
+		expect(many.warn).toHaveBeenCalledTimes(5);
+		const fields = many.warn.mock.calls.map(call => (call[1] as { field: string }).field);
+		expect(fields).toEqual(['imageUrl', 'imageUrl', 'imageUrl', 'imageUrl', 'imageUrl']);
+
+		const few = { warn: jest.fn() };
+		expect(extractImageUrl(ldPage(invalid(3)), few)).toBe('');
+		expect(few.warn).toHaveBeenCalledTimes(3);
+	});
+
 	it('C3258 pagina sem JSON-LD Product cuja unica imagem e BANNER_*.jpg em /media: imageUrl vazio (filtro ignora caixa)', () => {
 		const $ = page('<img src="/media/panini/category/BANNER_225X293_MSP.jpg">');
 

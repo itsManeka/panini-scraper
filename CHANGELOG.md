@@ -13,7 +13,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - `ProductScrapingError.statusCode` carries the HTTP status of the failed response (for example 404, 403, 429 or 503, after retries are exhausted). It is `undefined` when there was no HTTP response (network error, timeout or cancelled request) or when the page answered 200 but had no title or price.
 - `Product.stockDetermined` (optional): `false` when the page carried no stock signal, neither in the product block nor in the structured data. `inStock` stays `true` in that case, as before; `true` means the stock was decided by a signal on the page.
-- `Product.isbn` (optional): the ISBN-13 read from the structured data of the product, digits only. Values with an invalid check digit, an invalid length or a prefix other than 978 or 979 are left out, so the field is `undefined` when absent or invalid.
+- `Product.isbn` (optional): the ISBN-13 read from the structured data of the product, digits only. Values with an invalid check digit, an invalid length or a prefix other than 978 or 979 are rejected. Both new fields are omitted from the result when they have no value.
+
+### Changed
+
+- At most 5 warnings for discarded image URLs are logged per page.
 
 ### Fixed
 

@@ -16,6 +16,12 @@ const MAX_SCRIPTS_TOTAL_LENGTH = 256 * 1024;
 /** Teto de candidatos de imagem lidos do `image` do JSON-LD por pagina (entrada hostil: array enorme). */
 const MAX_JSON_LD_IMAGE_CANDIDATES = 20;
 
+/** Maximo de avisos de `imageUrl` descartada por pagina (entrada hostil: centenas de candidatos invalidos). */
+const MAX_IMAGE_WARNINGS_PER_PAGE = 5;
+
+/** Dominios de CDN de imagem (o proprio host ou subdominio). */
+const EXTERNAL_IMAGE_HOSTS = ['cloudfront.net', 'amazonaws.com'];
+
 /** Campo `url` de JSON generico em `<script>` so vale se parecer imagem (extensao ou CDN de imagem). */
 const IMAGE_PATH_PATTERN = /\.(jpg|jpeg|png|webp)$/i;
 
@@ -38,32 +44,51 @@ function collectImageCandidates(value: unknown, out: string[], depth = 0): void 
 	}
 }
 
-function jsonLdImageCandidates(products: JsonLdProduct[]): string[] {
-	const candidates: string[] = [];
-	for (const product of products) {
-		collectImageCandidates(product.image, candidates);
-	}
-	return candidates;
-}
-
-function isExternalImage(src: string): boolean {
-	const lower = src.toLowerCase();
-	return lower.includes('cloudfront') || lower.includes('amazonaws.com');
-}
-
 /** Endpoint REST nunca e foto de produto, venha de que campo vier. */
 function isRestEndpoint(src: string): boolean {
 	return src.toLowerCase().includes('/rest/');
 }
 
+/** Palavra do path que comeca com `logo` (`/logo/`, `panini-logo_2.png`, `logo2.png`, `logoPanini.png`); `logo` no fim ou no meio de palavra (`prologo.jpg`, `catalogo.jpg`) nao conta. */
+const LOGO_PATH_PATTERN = /(^|[/_.@-])logo/i;
+
+/** Logo do site nao e foto de produto: decide pelo path da URL (a URL crua quando nao parseia). */
+function isLogoImage(src: string): boolean {
+	let path: string;
+	try {
+		path = new URL(src).pathname;
+	} catch {
+		path = src;
+	}
+	return LOGO_PATH_PATTERN.test(path);
+}
+
+function jsonLdImageCandidates(products: JsonLdProduct[]): string[] {
+	const candidates: string[] = [];
+	for (const product of products) {
+		collectImageCandidates(product.image, candidates);
+	}
+	return candidates.filter(src => !isRestEndpoint(src) && !isLogoImage(src));
+}
+
+/** CDN de imagem pelo hostname (`cloudfront.net`/`amazonaws.com` ou subdominio), nunca pela query nem pelo path. */
+function isExternalImage(src: string): boolean {
+	let host: string;
+	try {
+		host = new URL(src).hostname.toLowerCase();
+	} catch {
+		return false;
+	}
+	return EXTERNAL_IMAGE_HOSTS.some(domain => host === domain || host.endsWith(`.${domain}`));
+}
+
 /** `url` de JSON generico: so vale com extensao de imagem no path ou host de CDN de imagem, e sem `logo`. */
 function isImageLikeUrl(candidate: string): boolean {
-	if (candidate.toLowerCase().includes('logo')) {
+	if (isLogoImage(candidate)) {
 		return false;
 	}
 	try {
-		const parsed = new URL(candidate);
-		return IMAGE_PATH_PATTERN.test(parsed.pathname) || isExternalImage(parsed.hostname);
+		return IMAGE_PATH_PATTERN.test(new URL(candidate).pathname) || isExternalImage(candidate);
 	} catch {
 		return false;
 	}
@@ -71,11 +96,12 @@ function isImageLikeUrl(candidate: string): boolean {
 
 /**
  * Aceita o candidato so se couber no teto e usar http(s); senao avisa (sem o valor inteiro) e devolve false.
- * O mesmo candidato reprovado em varios estagios da cadeia avisa uma vez so (`warned`, por chamada).
+ * O mesmo candidato reprovado em varios estagios da cadeia avisa uma vez so (`warned`, por chamada), e a pagina
+ * emite no maximo `MAX_IMAGE_WARNINGS_PER_PAGE` avisos.
  */
 function isAcceptableImage(src: string, logger: Logger, warned: Set<string>): boolean {
 	if (src.length > MAX_IMAGE_URL_LENGTH || !/^https?:\/\//i.test(src)) {
-		if (!warned.has(src)) {
+		if (!warned.has(src) && warned.size < MAX_IMAGE_WARNINGS_PER_PAGE) {
 			warned.add(src);
 			warnDiscarded(logger, 'imageUrl', src);
 		}
@@ -105,7 +131,8 @@ export function extractImageUrl(
 		return jsonLdPhoto ?? '';
 	}
 
-	// First, look for external image sources that are not placeholders
+	// First, look for external image sources that are not placeholders. These steps match `cloudfront` by substring
+	// (CSS attribute selectors over the site's own markup, unchanged); the JSON-LD steps above decide by hostname.
 	const externalImageSources = [
 		'img[src*="cloudfront"]',
 		'img[src*="amazonaws.com"]',
@@ -237,7 +264,7 @@ export function extractImageUrl(
 			if (src && !isPlaceholderImage(src)) {
 				// Skip navigation and logo images (sem diferenciar caixa: `BANNER_*.jpg`)
 				const lowerSrc = src.toLowerCase();
-				if (!lowerSrc.includes('logo') &&
+				if (!isLogoImage(src) &&
 					!lowerSrc.includes('nav') &&
 					!lowerSrc.includes('icon') &&
 					!lowerSrc.includes('banner') &&
@@ -340,7 +367,7 @@ function tryConstructImageUrl($: cheerio.CheerioAPI, logger: Logger, accept: (sr
 			// Filter out placeholders and social media images
 			const validImages = cdnImageMatch.filter(url =>
 				!isPlaceholderImage(url) &&
-				!url.toLowerCase().includes('logo') &&
+				!isLogoImage(url) &&
 				!isRestEndpoint(url) &&
 				!url.includes('facebook.com') &&
 				!url.includes('twitter.com') &&
