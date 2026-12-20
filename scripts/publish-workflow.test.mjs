@@ -118,7 +118,7 @@ test('C2424 publish precedes tag precedes release; tag and release only when sho
 test('C2425 publish job keeps needs, push-on-main if, exact npm, ignore-scripts, provenance and environment', () => {
   const job = parseJobs(readWorkflow()).publish;
   const lines = job.split('\n');
-  assert.ok(lines.includes('    needs: [test, build, security-audit]'), 'needs alterado ou ausente');
+  assert.ok(lines.includes('    needs: ci'), 'needs: ci alterado ou ausente');
   assert.ok(
     lines.includes("    if: github.event_name == 'push' && github.ref == 'refs/heads/main'"),
     'if: de push em main alterado ou ausente',
@@ -164,22 +164,30 @@ test('C2471 publish.yml has no npm view and the publish job keeps id-token, envi
   assert.match(decide.body, /git ls-remote --tags origin "refs\/tags\/\$\{TAG\}"/);
 });
 
-test('C2472 publish runs only on push to main; PR covers main and dev; push only main; test/build/audit keep needs', () => {
+test('C2472 publish runs only on push to main, gated by the ci job (needs: ci)', () => {
   const text = readWorkflow();
   const top = topLevel(text);
   assert.match(top, /^ {2}push:\n {4}branches: \[ main \]$/m, 'on.push.branches deve ser so main');
-  assert.match(top, /^ {2}pull_request:\n {4}branches: \[ main, dev \]$/m, 'on.pull_request.branches deve cobrir main e dev');
+  assert.doesNotMatch(top, /pull_request/, 'publish.yml nao pode ter gatilho de pull_request');
   const jobs = parseJobs(text);
-  assert.deepStrictEqual(Object.keys(jobs).sort(), ['build', 'publish', 'security-audit', 'test']);
   const lines = jobs.publish.split('\n');
   assert.ok(
     lines.includes("    if: github.event_name == 'push' && github.ref == 'refs/heads/main'"),
     'if: de push em main alterado ou ausente',
   );
-  assert.ok(lines.includes('    needs: [test, build, security-audit]'), 'needs do publish alterado');
-  assert.ok(jobs.build.split('\n').includes('    needs: test'), 'needs do build alterado');
-  assert.doesNotMatch(jobs.test, /^ {4}needs:/m);
-  assert.doesNotMatch(jobs['security-audit'], /^ {4}needs:/m);
+  assert.ok(lines.includes('    needs: ci'), 'needs do publish alterado');
+});
+
+test('C3210 publish.yml has only the ci (workflow_call) and publish jobs, no matrix, no pull_request; needs ci; environment npm-publish', () => {
+  const text = readWorkflow();
+  const jobs = parseJobs(text);
+  assert.deepStrictEqual(Object.keys(jobs).sort(), ['ci', 'publish']);
+  assert.ok(jobs.ci.split('\n').includes('    uses: ./.github/workflows/ci.yml'), 'job ci deve chamar ./.github/workflows/ci.yml');
+  assert.doesNotMatch(text, /matrix/, 'publish.yml nao pode ter matriz');
+  assert.doesNotMatch(topLevel(text), /pull_request/, 'publish.yml nao pode ter gatilho de pull_request');
+  assert.ok(jobs.publish.split('\n').includes('    needs: ci'), 'publish sem needs: ci');
+  assert.ok(jobs.publish.split('\n').includes('    environment: npm-publish'), 'environment: npm-publish ausente');
+  assert.match(text, /Divergencia de R12/, 'divergencia de R12 sem comentario no workflow');
 });
 
 test('C2473 package.json x CHANGELOG mismatch fails citing both versions; tag is annotated; notes come from the CHANGELOG', () => {
