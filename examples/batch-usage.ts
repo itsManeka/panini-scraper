@@ -4,7 +4,7 @@
  * with automatic error handling and partial results
  */
 
-import { scrapePaniniProducts, InvalidUrlError, ProductNotFoundError } from '../src/index';
+import { scrapePaniniProducts, InvalidUrlError, ProductScrapingError } from '../src/index';
 
 /**
  * Example 1: Basic batch scraping
@@ -87,7 +87,7 @@ async function mixedBatchExample() {
         let errorType = 'Unknown';
         if (error instanceof InvalidUrlError) {
             errorType = 'Invalid URL';
-        } else if (error instanceof ProductNotFoundError) {
+        } else if (error instanceof ProductScrapingError && error.statusCode === 404) {
             errorType = 'Product Not Found';
         }
         console.log(`  - ${url} (${errorType})`);
