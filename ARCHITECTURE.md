@@ -190,7 +190,7 @@ private isValidUrl(url: string): boolean
 ```typescript
 // Specific error types for different scenarios
 throw new InvalidUrlError(url);
-throw new ProductNotFoundError(url);
+// ProductNotFoundError is not delivered: the service wraps every failure in ProductScrapingError (statusCode 404 = page missing)
 throw new ProductScrapingError(message, url);
 
 // Errors handled at appropriate layers

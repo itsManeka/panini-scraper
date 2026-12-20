@@ -139,12 +139,14 @@ interface Product {
   fullPrice: number;      // Original price in BRL
   currentPrice: number;   // Current/discounted price in BRL
   isPreOrder: boolean;    // Whether product is in pre-order
-  inStock: boolean;       // Stock availability
-  imageUrl: string;       // Main product image URL
+  inStock: boolean;       // Stock availability (true when the page gives no stock signal, see stockDetermined)
+  imageUrl: string;       // Main product image URL ('' when the page has no product photo)
   url: string;            // Product page URL
   format: string;         // Product format (e.g., "Capa dura", "Brochura")
   contributors: string[]; // List of authors, artists, translators, etc.
-  id: string;             // Product identifier/SKU
+  id: string;             // Product reference (SKU); "panini-<digits>" when the page has none, unstable between reads: do not use as a key
+  stockDetermined?: boolean; // false when the page had no stock signal (inStock is then true by default); true when a signal decided it
+  isbn?: string;          // ISBN-13, digits only, valid check digit; undefined when absent or invalid
 }
 ```
 
@@ -167,7 +169,8 @@ interface Product {
     "J.G. Jones",
     "Matthew Clark"
   ],
-  "id": "AGECF001"
+  "id": "AGECF001",
+  "stockDetermined": true
 }
 ```
 
@@ -213,15 +216,16 @@ interface FailedProduct {
         "url": "https://panini.com.br/wolverine-2025-05",
         "format": "Brochura",
         "contributors": ["Benjamin Percy", "Adam Kubert"],
-        "id": "WOL05"
+        "id": "WOL05",
+        "stockDetermined": true
       }
     }
   ],
   "failures": [
     {
       "url": "https://panini.com.br/invalid-product",
-      "message": "Product not found or page structure has changed",
-      "error": { /* ProductNotFoundError object */ }
+      "message": "Failed to scrape product: HTTP request failed: ... (404)",
+      "error": { /* ProductScrapingError object, statusCode: 404 */ }
     }
   ],
   "totalProcessed": 2,
@@ -312,7 +316,6 @@ The library provides specific error types for different scenarios:
 import { 
   scrapePaniniProduct,
   InvalidUrlError,
-  ProductNotFoundError,
   ProductScrapingError 
 } from 'panini-scraper';
 
@@ -323,13 +326,18 @@ try {
   if (error instanceof InvalidUrlError) {
     // URL is invalid or not from Panini Brasil
     console.error('Invalid URL:', error.url);
-  } else if (error instanceof ProductNotFoundError) {
-    // Product not found or page structure changed
-    console.error('Product not found at:', error.url);
   } else if (error instanceof ProductScrapingError) {
-    // General scraping error (network, parsing, etc.)
-    console.error('Scraping failed:', error.message);
-    console.error('Status code:', error.statusCode);
+    // Every scraping failure arrives here; statusCode tells the cases apart
+    if (error.statusCode === 404) {
+      // The page does not exist
+      console.error('Product not found at:', error.url);
+    } else if (error.statusCode === 403 || error.statusCode === 429 || (error.statusCode !== undefined && error.statusCode >= 500)) {
+      // Transient failure: the automatic retries were already exhausted
+      console.error('Temporary failure, try again later:', error.message);
+    } else {
+      // No HTTP response (network error or timeout), or a 200 page without title or price
+      console.error('Scraping failed:', error.message);
+    }
   }
 }
 ```
@@ -339,7 +347,7 @@ try {
 Batch scraping never throws errors. Instead, it returns a result with successes and failures:
 
 ```typescript
-import { scrapePaniniProducts, InvalidUrlError, ProductNotFoundError } from 'panini-scraper';
+import { scrapePaniniProducts, InvalidUrlError, ProductScrapingError } from 'panini-scraper';
 
 const result = await scrapePaniniProducts([
   'https://panini.com.br/valid-product',
@@ -351,7 +359,7 @@ const result = await scrapePaniniProducts([
 result.failures.forEach(({ url, error, message }) => {
   if (error instanceof InvalidUrlError) {
     console.error(`Invalid URL format: ${url}`);
-  } else if (error instanceof ProductNotFoundError) {
+  } else if (error instanceof ProductScrapingError && error.statusCode === 404) {
     console.error(`Product not found: ${url}`);
   } else {
     console.error(`Scraping failed for ${url}: ${message}`);
@@ -440,7 +448,7 @@ Response bodies are capped at 5 MB by default (`maxContentLength`, also applied 
 
 Scraped fields are sanitized against hostile or malformed pages: an over-long title is truncated to 300 characters; an over-long format, contributors block or name, more than 30 contributors, an implausible price (above 1,000,000 or not finite) and an image URL that is not absolute `http(s)` or exceeds 2048 characters are discarded, and the next candidate is tried. Image lookup skips `<script>` blocks above 64 KB and reads at most 256 KB of scripts per page; structured data (JSON-LD) reading is limited to 10 `Product` blocks and 1 MB per lookup.
 
-The product id (`id`) must be 1 to 64 characters, start with a letter or digit and contain only letters, digits, `-` and `_`. A candidate that breaks this rule is discarded and the next source is tried (reference cell, `data-sku`, `.sku` text, details table, then the URL slug); if none is valid, the id is `panini-<timestamp>`. The `.sku` text has its `Referência`, `SKU` or `Código` label removed first (`SKU` and `Código` only with `:` or a space followed by a digit, so `SKU123` stays as is).
+The product id (`id`) must be 1 to 64 characters, start with a letter or digit and contain only letters, digits, `-` and `_`. A candidate that breaks this rule is discarded and the next source is tried (reference cell, `data-sku`, `.sku` text, details table, then the URL slug); if none is valid, the id is `panini-<digits>`. That fallback changes between reads of the same page, so do not use it as a key. The `.sku` text has its `Referência`, `SKU` or `Código` label removed first (`SKU` and `Código` only with `:` or a space followed by a digit, so `SKU123` stays as is).
 
 Each discarded id or field value, skipped script and exhausted budget emits a warning through the optional `logger` argument of `scrapePaniniProduct`, `scrapePaniniProducts` and `createPaniniScraper` (default: `console.warn`). The warning carries the source or field, the length and at most 8 sanitized characters of the discarded value, never the whole value. Pass your own `Logger` to route it, or a no-op to silence it:
 
@@ -477,8 +485,8 @@ Jest enforces a minimum of 80% for statements, branches, functions and lines (`c
 | Error Type | Description | When Thrown |
 |------------|-------------|-------------|
 | `InvalidUrlError` | Invalid or malformed URL | URL is not from panini.com.br domain |
-| `ProductNotFoundError` | Product not found | Page structure changed or product doesn't exist |
-| `ProductScrapingError` | General scraping error | Network issues, parsing errors, etc. |
+| `ProductNotFoundError` | Product not found (class kept for compatibility) | Not delivered by `scrapePaniniProduct`: a missing page arrives as `ProductScrapingError` with `statusCode` 404 |
+| `ProductScrapingError` | Any scraping failure | `statusCode` 404 = page does not exist; 403, 429 or 5xx = transient, retries exhausted; `undefined` = no HTTP response (network error or timeout) or a 200 page without title or price |
 
 ## 📈 Performance
 
@@ -601,8 +609,7 @@ Scrapes a single product from Panini Brasil.
 
 **Throws:**
 - `InvalidUrlError`: Invalid URL
-- `ProductNotFoundError`: Product not found
-- `ProductScrapingError`: Scraping failed
+- `ProductScrapingError`: Any scraping failure; `statusCode` 404 = page does not exist, 403/429/5xx = transient (retries exhausted), `undefined` = no HTTP response or a 200 page without title or price
 
 ---
 
@@ -683,7 +690,7 @@ console.log(entity.discountPercentage);
 - Some product pages may have different HTML structures
 - Image URLs might be placeholders for new products
 - Pre-order detection depends on the site's pre-sale label or on the page's structured data (JSON-LD)
-- Stock status is read from the main product block and the page's structured data; when neither is present, the product is assumed to be in stock
+- Stock status is read from the main product block and the page's structured data; when neither is present, `inStock` is `true` and `stockDetermined` is `false`
 
 ## 📝 Changelog
 
