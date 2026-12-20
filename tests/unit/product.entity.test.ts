@@ -280,5 +280,75 @@ describe('ProductEntity', () => {
             expect(json.contributors).toEqual(validProductData.contributors);
             expect(json.id).toBe(validProductData.id);
         });
+
+        it('C3255 construtor antigo (10 args): toJSON mantem os campos de antes e isbn some do JSON.stringify', () => {
+            const product = new ProductEntity(
+                validProductData.title,
+                validProductData.fullPrice,
+                validProductData.currentPrice,
+                validProductData.isPreOrder,
+                validProductData.inStock,
+                validProductData.imageUrl,
+                validProductData.url,
+                validProductData.format,
+                validProductData.contributors,
+                validProductData.id
+            );
+
+            const json = product.toJSON();
+
+            expect(Object.keys(json)).toEqual(Object.keys(validProductData));
+            expect(json).toMatchObject(validProductData);
+            expect(json.stockDetermined).toBeUndefined();
+            expect(JSON.parse(JSON.stringify(json))).toEqual(validProductData);
+            expect(JSON.stringify(json)).not.toContain('isbn');
+        });
+
+        it('C3262 entidade sem stockDetermined/isbn: toJSON tem so as 10 chaves (toStrictEqual); stockDetermined false continua presente', () => {
+            const build = (stockDetermined?: boolean, isbn?: string): ProductEntity =>
+                new ProductEntity(
+                    validProductData.title,
+                    validProductData.fullPrice,
+                    validProductData.currentPrice,
+                    validProductData.isPreOrder,
+                    validProductData.inStock,
+                    validProductData.imageUrl,
+                    validProductData.url,
+                    validProductData.format,
+                    validProductData.contributors,
+                    validProductData.id,
+                    stockDetermined,
+                    isbn
+                );
+
+            const bare = build().toJSON();
+            expect(bare).toStrictEqual(validProductData);
+            expect('stockDetermined' in bare).toBe(false);
+            expect('isbn' in bare).toBe(false);
+
+            const withFalse = build(false).toJSON();
+            expect('stockDetermined' in withFalse).toBe(true);
+            expect(withFalse).toStrictEqual({ ...validProductData, stockDetermined: false });
+            expect('isbn' in withFalse).toBe(false);
+        });
+
+        it('stockDetermined e isbn informados (11o e 12o argumentos) vao ao toJSON', () => {
+            const product = new ProductEntity(
+                validProductData.title,
+                validProductData.fullPrice,
+                validProductData.currentPrice,
+                validProductData.isPreOrder,
+                validProductData.inStock,
+                validProductData.imageUrl,
+                validProductData.url,
+                validProductData.format,
+                validProductData.contributors,
+                validProductData.id,
+                false,
+                '9786525940205'
+            );
+
+            expect(product.toJSON()).toMatchObject({ stockDetermined: false, isbn: '9786525940205' });
+        });
     });
 });

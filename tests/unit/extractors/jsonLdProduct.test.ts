@@ -1,5 +1,10 @@
 import * as cheerio from 'cheerio';
-import { createJsonLdReader, readProductAvailabilities } from '../../../src/infrastructure/extractors/jsonLdProduct';
+import {
+	createJsonLdProductsReader,
+	createJsonLdReader,
+	readJsonLdProducts,
+	readProductAvailabilities,
+} from '../../../src/infrastructure/extractors/jsonLdProduct';
 
 const MAX_BLOCK_BYTES = 256 * 1024;
 
@@ -176,6 +181,48 @@ describe('readProductAvailabilities (teto de 256 KB por bloco)', () => {
 		]);
 	});
 });
+
+describe('readJsonLdProducts (campos por bloco Product)', () => {
+	it('C3234 devolve por bloco Product availabilities, image e isbn crus; availabilities segue unknown[][]', () => {
+		const $ = pageRaw([
+			JSON.stringify({ '@type': 'Organization' }),
+			JSON.stringify({
+				'@type': 'Product',
+				image: ['https://panini.com.br/media/a.jpg'],
+				isbn: '9786555129021',
+				offers: { availability: 'https://schema.org/InStock' },
+			}),
+			JSON.stringify({ '@type': 'Product', offers: [{ availability: 'https://schema.org/OutOfStock' }] }),
+		]);
+
+		expect(readJsonLdProducts($)).toEqual([
+			{
+				availabilities: ['https://schema.org/InStock'],
+				image: ['https://panini.com.br/media/a.jpg'],
+				isbn: '9786555129021',
+			},
+			{ availabilities: ['https://schema.org/OutOfStock'], image: undefined, isbn: undefined },
+		]);
+		expect(readProductAvailabilities($)).toEqual([['https://schema.org/InStock'], ['https://schema.org/OutOfStock']]);
+		expect(createJsonLdReader($)()).toEqual([['https://schema.org/InStock'], ['https://schema.org/OutOfStock']]);
+	});
+
+	it('leitor de produtos memoizado: 2 chamadas, 1 leitura e a mesma referencia', () => {
+		const parseSpy = jest.spyOn(JSON, 'parse');
+		const $ = pageRaw([markedProductBlock]);
+
+		const read = createJsonLdProductsReader($);
+		const first = read();
+		const second = read();
+		const parses = parseSpy.mock.calls.filter(call => typeof call[0] === 'string' && call[0].includes('bloco-unico'));
+		parseSpy.mockRestore();
+
+		expect(parses).toHaveLength(1);
+		expect(second).toBe(first);
+	});
+});
+
+const markedProductBlock = JSON.stringify({ '@type': 'Product', name: 'bloco-unico', offers: { availability: 'x' } });
 
 describe('createJsonLdReader (leitor memoizado por pagina)', () => {
 	function markedProduct(index: number): string {

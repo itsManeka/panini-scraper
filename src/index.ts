@@ -33,8 +33,7 @@ import { HttpConfig, Product, BatchScrapeResult, Logger } from './domain';
  * @returns A promise that resolves to the scraped product information
  * 
  * @throws {InvalidUrlError} When the URL is invalid or not a Panini Brasil URL
- * @throws {ProductNotFoundError} When the product cannot be found or page structure has changed
- * @throws {ProductScrapingError} When scraping fails due to network or parsing errors
+ * @throws {ProductScrapingError} When scraping fails; `statusCode` is the HTTP status (404 = page does not exist) and is undefined without an HTTP response or on a page without title or price
  * 
  * @example
  * Basic usage:

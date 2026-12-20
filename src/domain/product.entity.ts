@@ -35,6 +35,15 @@ export interface Product {
 
     /** The unique product identifier or SKU (Stock Keeping Unit) */
     id: string;
+
+    /**
+     * `false` when the page carried no stock signal (neither in the product block nor in the JSON-LD):
+     * `inStock` stays `true` (legacy contract) but was not confirmed. `true` = stock decided by a signal.
+     */
+    stockDetermined?: boolean;
+
+    /** ISBN-13 (digits only, valid check digit) read from the JSON-LD; absent when empty or invalid */
+    isbn?: string;
 }
 
 /**
@@ -77,7 +86,9 @@ export class ProductEntity implements Product {
         public readonly url: string,
         public readonly format: string,
         public readonly contributors: string[],
-        public readonly id: string
+        public readonly id: string,
+        public readonly stockDetermined?: boolean,
+        public readonly isbn?: string
     ) {
         this.validate();
     }
@@ -195,7 +206,7 @@ export class ProductEntity implements Product {
      * ```
      */
     toJSON(): Product {
-        return {
+        const json: Product = {
             title: this.title,
             fullPrice: this.fullPrice,
             currentPrice: this.currentPrice,
@@ -207,5 +218,13 @@ export class ProductEntity implements Product {
             contributors: this.contributors,
             id: this.id
         };
+        // Optional fields are omitted (not set to undefined) so the plain object has only the keys that carry data
+        if (this.stockDetermined !== undefined) {
+            json.stockDetermined = this.stockDetermined;
+        }
+        if (this.isbn !== undefined) {
+            json.isbn = this.isbn;
+        }
+        return json;
     }
 }

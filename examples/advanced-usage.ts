@@ -14,7 +14,7 @@ import {
     createPaniniScraper, 
     scrapePaniniProduct,
     InvalidUrlError,
-    ProductNotFoundError,
+    ProductScrapingError,
     Product 
 } from '../src';
 
@@ -111,7 +111,7 @@ async function advancedErrorHandling() {
         } catch (error) {
             if (error instanceof InvalidUrlError) {
                 console.log(`❌ ${url}: Invalid URL`);
-            } else if (error instanceof ProductNotFoundError) {
+            } else if (error instanceof ProductScrapingError && error.statusCode === 404) {
                 console.log(`❌ ${url}: Product not found`);
             } else {
                 console.log(`❌ ${url}: ${error instanceof Error ? error.message : 'Unknown error'}`);

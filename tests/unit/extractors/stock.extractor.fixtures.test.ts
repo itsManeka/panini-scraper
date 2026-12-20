@@ -1,7 +1,7 @@
 import * as fs from 'fs';
 import * as path from 'path';
 import * as cheerio from 'cheerio';
-import { extractStockStatus } from '../../../src/infrastructure/extractors/stock.extractor';
+import { extractStockSignal, extractStockStatus } from '../../../src/infrastructure/extractors/stock.extractor';
 
 const FIXTURES_DIR = path.join(__dirname, '..', '..', 'fixtures');
 
@@ -16,6 +16,56 @@ function ldJson(data: unknown): string {
 function product(availability: string): unknown {
 	return { '@type': 'Product', name: 'X', offers: { '@type': 'Offer', availability } };
 }
+
+describe('extractStockSignal (estoque determinado ou nao)', () => {
+	it('C3236 pagina sem bloco do produto e sem JSON-LD de availability -> inStock true e determined false', () => {
+		const $ = cheerio.load('<html><body><h1>X</h1></body></html>');
+
+		expect(extractStockSignal($)).toEqual({ inStock: true, determined: false });
+	});
+
+	it('C3237 sinal pelo bloco do produto (.stock.available) -> determined true, inStock true', () => {
+		const $ = cheerio.load(
+			'<html><body><div class="product-info-main"><div class="stock available"></div></div></body></html>'
+		);
+
+		expect(extractStockSignal($)).toEqual({ inStock: true, determined: true });
+	});
+
+	it('C3238 sinal pelo bloco (.stock.unavailable) -> inStock false, determined true', () => {
+		const $ = cheerio.load(
+			'<html><body><div class="product-info-main"><div class="stock unavailable"></div></div></body></html>'
+		);
+
+		expect(extractStockSignal($)).toEqual({ inStock: false, determined: true });
+	});
+
+	it('C3239 sinal so pelo JSON-LD (OutOfStock) -> inStock false, determined true', () => {
+		const $ = cheerio.load(`<html><head>${ldJson(product('https://schema.org/OutOfStock'))}</head><body></body></html>`);
+
+		expect(extractStockSignal($)).toEqual({ inStock: false, determined: true });
+	});
+
+	it.each(['https://schema.org/InStock', 'https://schema.org/PreOrder'])(
+		'C3240 sinal so pelo JSON-LD (%s) -> inStock true, determined true',
+		availability => {
+			const $ = cheerio.load(`<html><head>${ldJson(product(availability))}</head><body></body></html>`);
+
+			expect(extractStockSignal($)).toEqual({ inStock: true, determined: true });
+		}
+	);
+
+	it('C3241 availability de valor nao reconhecido ou nao string -> determined false', () => {
+		for (const availability of ['https://schema.org/Foo', 42, null, { a: 1 }]) {
+			const $ = cheerio.load(
+				`<html><head>${ldJson({ '@type': 'Product', offers: { availability } })}</head><body></body></html>`
+			);
+
+			expect(() => extractStockSignal($)).not.toThrow();
+			expect(extractStockSignal($)).toEqual({ inStock: true, determined: false });
+		}
+	});
+});
 
 describe('extractStockStatus (escopado em .product-info-main)', () => {
 	it('C2426 falso positivo: "Fora de estoque" em .volume-container-wrapper div.stock.unavailable fora de .product-info-main e .stock.available dentro -> true', () => {

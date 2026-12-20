@@ -57,8 +57,7 @@ export interface ProductRepository {
      * @param url - The full URL of the product page to scrape
      * @returns A promise that resolves to the scraped product information
      * @throws {InvalidUrlError} When the URL is invalid or not from the expected domain
-     * @throws {ProductNotFoundError} When the product cannot be found
-     * @throws {ProductScrapingError} When scraping fails due to network or parsing errors
+     * @throws {ProductScrapingError} When scraping fails; `statusCode` is the HTTP status (404 = page does not exist) and is undefined without an HTTP response or on a page without title or price
      */
     scrapeProduct(url: string): Promise<Product>;
 }

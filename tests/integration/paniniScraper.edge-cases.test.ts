@@ -1,9 +1,13 @@
+import type { AxiosResponse } from 'axios';
 import { PaniniScraperService } from '../../src/infrastructure/paniniScraper.service';
-import { HttpClient } from '../../src/infrastructure/httpClient';
+import { HttpClient, HttpRequestError } from '../../src/infrastructure/httpClient';
 import { ProductNotFoundError, InvalidUrlError, ProductScrapingError } from '../../src/domain/product.repository';
 
-// Mock the actual HTTP calls
-jest.mock('../../src/infrastructure/httpClient');
+// Mock the actual HTTP calls (HttpRequestError stays real: the service checks it with instanceof)
+jest.mock('../../src/infrastructure/httpClient', () => ({
+    ...jest.requireActual('../../src/infrastructure/httpClient'),
+    HttpClient: jest.fn()
+}));
 
 describe('PaniniScraperService Edge Cases', () => {
     let scraperService: PaniniScraperService;
@@ -459,6 +463,63 @@ describe('PaniniScraperService Edge Cases', () => {
 
             await expect(scraperService.scrapeProduct('https://panini.com.br/network-error'))
                 .rejects.toThrow('Failed to scrape product: Network error');
+        });
+
+        it('copies the HTTP status of the HttpClient error into ProductScrapingError.statusCode (404 keeps the message)', async () => {
+            const url = 'https://panini.com.br/gone';
+            mockHttpClient.get.mockRejectedValue(new HttpRequestError('HTTP request failed: Request failed (404)', 404));
+
+            const caught: unknown = await scraperService.scrapeProduct(url).then(
+                () => undefined,
+                (error: unknown) => error
+            );
+
+            expect(caught).toBeInstanceOf(ProductScrapingError);
+            expect((caught as ProductScrapingError).statusCode).toBe(404);
+            expect((caught as ProductScrapingError).url).toBe(url);
+            expect((caught as ProductScrapingError).message).toContain('HTTP request failed: ');
+            expect((caught as ProductScrapingError).message).toContain('(404)');
+        });
+
+        it('HttpClient error without response -> statusCode undefined and message ends in (unknown)', async () => {
+            mockHttpClient.get.mockRejectedValue(new HttpRequestError('HTTP request failed: timeout of 15000ms exceeded (unknown)'));
+
+            const caught: unknown = await scraperService.scrapeProduct('https://panini.com.br/timeout').then(
+                () => undefined,
+                (error: unknown) => error
+            );
+
+            expect(caught).toBeInstanceOf(ProductScrapingError);
+            expect((caught as ProductScrapingError).statusCode).toBeUndefined();
+            expect((caught as ProductScrapingError).message.endsWith('(unknown)')).toBe(true);
+        });
+
+        it('200 page without title/price (ProductNotFoundError of the extractors) -> statusCode undefined, never 404', async () => {
+            mockHttpClient.get.mockResolvedValue({ data: '<html><body><p>nada aqui</p></body></html>' } as AxiosResponse<string>);
+
+            const caught: unknown = await scraperService.scrapeProduct('https://panini.com.br/vazia').then(
+                () => undefined,
+                (error: unknown) => error
+            );
+
+            expect(caught).toBeInstanceOf(ProductScrapingError);
+            expect((caught as ProductScrapingError).statusCode).toBeUndefined();
+            expect((caught as ProductScrapingError).message).toContain('Failed to scrape product: ');
+            expect((caught as ProductScrapingError).message).toContain('Product not found or page structure has changed');
+        });
+
+        it('generic non-axios error thrown by the HttpClient -> statusCode undefined', async () => {
+            const generic = Object.assign(new Error('boom'), { statusCode: 500, status: 500 });
+            mockHttpClient.get.mockRejectedValue(generic);
+
+            const caught: unknown = await scraperService.scrapeProduct('https://panini.com.br/boom').then(
+                () => undefined,
+                (error: unknown) => error
+            );
+
+            expect(caught).toBeInstanceOf(ProductScrapingError);
+            expect((caught as ProductScrapingError).statusCode).toBeUndefined();
+            expect((caught as ProductScrapingError).message).toBe('Failed to scrape product: boom');
         });
 
         it('should handle malformed HTML', async () => {

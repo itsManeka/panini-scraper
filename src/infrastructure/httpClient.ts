@@ -11,6 +11,22 @@ const USER_AGENT_POOL: readonly string[] = [
 ];
 
 /**
+ * Error thrown by `HttpClient.get` once a request fails for good. The message keeps the
+ * `HTTP request failed: <message> (<status>)` format; `statusCode` is the HTTP status of the last
+ * response, or `undefined` when no response was received (network, timeout, cancelled, size cap).
+ */
+export class HttpRequestError extends Error {
+    constructor(
+        message: string,
+        public readonly statusCode?: number
+    ) {
+        super(message);
+        this.name = 'HttpRequestError';
+        Object.setPrototypeOf(this, HttpRequestError.prototype);
+    }
+}
+
+/**
  * HTTP client wrapper that provides a configurable interface for making HTTP requests.
  * 
  * This class encapsulates Axios functionality, providing a clean interface for HTTP operations
@@ -186,7 +202,7 @@ export class HttpClient {
                 const exceeded = HttpClient.isContentLengthExceeded(error);
                 const retryable = !cancelled && !exceeded && (status === undefined || status === 403 || status === 429 || status >= 500);
                 if (!retryable || attempt >= this.maxRetries) {
-                    throw new Error(`HTTP request failed: ${error.message} (${status || 'unknown'})`);
+                    throw new HttpRequestError(`HTTP request failed: ${error.message} (${status || 'unknown'})`, status);
                 }
                 await this.sleep(this.computeDelay(attempt, status === 429 || status === 503 ? response?.headers : undefined));
             }
