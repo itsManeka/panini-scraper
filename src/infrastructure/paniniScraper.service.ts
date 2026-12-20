@@ -8,12 +8,13 @@ import {
 } from '../domain/product.repository';
 import { Logger } from '../domain/logger';
 import { consoleLogger } from './logger';
-import { HttpClient } from './httpClient';
+import { HttpClient, HttpRequestError } from './httpClient';
 import { extractTitle } from './extractors/title.extractor';
 import { extractPrices } from './extractors/price.extractor';
 import { extractPreOrderStatus } from './extractors/preOrder.extractor';
-import { extractStockStatus } from './extractors/stock.extractor';
-import { createJsonLdReader } from './extractors/jsonLdProduct';
+import { extractStockSignal } from './extractors/stock.extractor';
+import { extractIsbn } from './extractors/isbn.extractor';
+import { createAvailabilitiesReader, createJsonLdProductsReader } from './extractors/jsonLdProduct';
 import { extractImageUrl } from './extractors/image.extractor';
 import { extractFormat } from './extractors/format.extractor';
 import { extractContributors } from './extractors/contributors.extractor';
@@ -48,10 +49,12 @@ export class PaniniScraperService implements ProductRepository {
 			// Extract product information from the page
 			const title = this.extractTitle($);
 			const { fullPrice, currentPrice } = extractPrices($, this.logger);
-			const readJsonLd = createJsonLdReader($, this.logger);
+			const readProducts = createJsonLdProductsReader($, this.logger);
+			const readJsonLd = createAvailabilitiesReader(readProducts);
 			const isPreOrder = extractPreOrderStatus($, this.logger, readJsonLd);
-			const inStock = extractStockStatus($, this.logger, readJsonLd);
-			const imageUrl = extractImageUrl($, this.logger);
+			const { inStock, determined: stockDetermined } = extractStockSignal($, this.logger, readJsonLd);
+			const isbn = extractIsbn(readProducts);
+			const imageUrl = extractImageUrl($, this.logger, readProducts);
 			const format = extractFormat($, this.logger);
 			const contributors = extractContributors($, this.logger);
 			const id = extractProductId($, url, this.logger);
@@ -66,17 +69,16 @@ export class PaniniScraperService implements ProductRepository {
 				url,
 				format,
 				contributors,
-				id
+				id,
+				stockDetermined,
+				isbn
 			);
 
 			return product.toJSON();
 		} catch (error: unknown) {
-			if (error instanceof ProductEntity) {
-				throw error;
-			}
-
 			const errorMessage = error instanceof Error ? error.message : 'Unknown error occurred';
-			throw new ProductScrapingError(`Failed to scrape product: ${errorMessage}`, url);
+			const statusCode = error instanceof HttpRequestError ? error.statusCode : undefined;
+			throw new ProductScrapingError(`Failed to scrape product: ${errorMessage}`, url, statusCode);
 		}
 	}
 

@@ -33,7 +33,8 @@ src/
 
 | panini-scraper | GibiPromo Product |
 |----------------|-------------------|
-| `id` (SKU) | `id` (PK, diferente do ASIN) |
+| `id` (SKU da referencia) | `PN-<SKU>`; `panini-<digitos>` (sem referencia) e instavel, nao usar como chave |
+| `stockDetermined`, `isbn`, `statusCode` | campos opcionais (`statusCode` so em erro); ver README |
 | `currentPrice` (number) | `price` |
 | `fullPrice` (number) | `full_price` |
 | `inStock` | `in_stock` |

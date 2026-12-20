@@ -66,20 +66,41 @@ function readStockFromJsonLd(readJsonLd: () => unknown[][]): StockSignal {
 	return null;
 }
 
+/** Resultado do estoque: `determined=false` = nenhum sinal, `inStock` caiu no default `true`. */
+export interface StockResult {
+	inStock: boolean;
+	determined: boolean;
+}
+
 /**
- * Determines if the product is in stock.
- * Classes do bloco do produto primeiro, JSON-LD de produto depois; sem nenhum sinal, em estoque
- * (contrato antigo mantido). Nunca le o texto do `body`.
+ * Estoque com a informacao de qual sinal decidiu. Classes do bloco do produto primeiro, JSON-LD de produto
+ * depois; sem nenhum sinal, `{ inStock: true, determined: false }` (contrato antigo mantido). Nunca le o texto do `body`.
  * `readJsonLd` e o leitor da pagina (ver `createJsonLdReader`); so e invocado quando as classes nao decidem.
+ */
+export function extractStockSignal(
+	$: cheerio.CheerioAPI,
+	logger: Logger = consoleLogger,
+	readJsonLd: () => unknown[][] = createJsonLdReader($, logger)
+): StockResult {
+	const fromBlock = readStockFromProductBlock($);
+	if (fromBlock !== null) {
+		return { inStock: fromBlock, determined: true };
+	}
+	const fromJsonLd = readStockFromJsonLd(readJsonLd);
+	if (fromJsonLd !== null) {
+		return { inStock: fromJsonLd, determined: true };
+	}
+	return { inStock: true, determined: false };
+}
+
+/**
+ * Determines if the product is in stock (sem nenhum sinal, `true`). Ver `extractStockSignal` para saber se o
+ * resultado foi determinado por um sinal.
  */
 export function extractStockStatus(
 	$: cheerio.CheerioAPI,
 	logger: Logger = consoleLogger,
 	readJsonLd: () => unknown[][] = createJsonLdReader($, logger)
 ): boolean {
-	const fromBlock = readStockFromProductBlock($);
-	if (fromBlock !== null) {
-		return fromBlock;
-	}
-	return readStockFromJsonLd(readJsonLd) ?? true;
+	return extractStockSignal($, logger, readJsonLd).inStock;
 }

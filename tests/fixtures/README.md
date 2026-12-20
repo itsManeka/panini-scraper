@@ -22,6 +22,22 @@ pre-venda (e `scrapeProduct`).
    (`form_key`), atributos `data-mage-init`/`data-post` e comentarios. Sem cookies, tokens ou ids de sessao.
 3. Nao edite as fixtures a mao: regenere pela captura.
 
+## Capturas de produto (imagem do JSON-LD)
+
+| Arquivo | Caso |
+|---|---|
+| `absolute-batman-01.html` | Quadrinho: JSON-LD `image` cloudfront (`-S897-f.webp`) e 1 `<img>` cloudfront (`-S350-FWEBP`); o `<img>` vence |
+| `brasileirao-2026-album-capa-dura.html` | Foto em `/media`: `image` do JSON-LD (3 URLs, a 1a vale) |
+| `brasileirao-2026-kit-com-40-envelopes.html` | Foto em `/media`: `image` do JSON-LD |
+| `turma-da-monica-jovem-63-box.html` | JSON-LD so com placeholder e nenhum `<img>` cloudfront: `imageUrl` vazio |
+
+Mantem os 5 blocos `application/ld+json` (inclui `Organization`/logo, para exercitar a guarda contra URL de pagina,
+logo e `/rest/`) e o DOM do corpo. Regeneracao: script `cheerio` de uso unico (nao versionado) sobre a captura bruta do
+navegador (mesmo HTML que o scraper recebe, ~300 KB), que remove todo `<script>` que nao seja `application/ld+json`,
+`<style>`, `<link>`, `<noscript>`, `<svg>`, `<iframe>`, `<template>`, `input[type=hidden]` (`form_key`), os atributos
+`data-mage-init`/`data-post` e os comentarios. Confira que `form_key`, `phpsessid` e `csrf` nao aparecem
+(`tests/unit/fixtures.captura.sanity.test.ts`).
+
 ## Aviso
 
 `curl`/`axios` levam **403** do WAF da Panini (`Error 54113`) a partir de varios IPs; so o navegador captura. O

@@ -108,7 +108,7 @@ const products = await Promise.all([
 import { 
   scrapePaniniProduct, 
   InvalidUrlError, 
-  ProductNotFoundError 
+  ProductScrapingError 
 } from 'panini-scraper';
 
 try {
@@ -116,7 +116,7 @@ try {
 } catch (error) {
   if (error instanceof InvalidUrlError) {
     console.error('Invalid URL:', error.url);
-  } else if (error instanceof ProductNotFoundError) {
+  } else if (error instanceof ProductScrapingError && error.statusCode === 404) {
     console.error('Product not found:', error.url);
   }
 }

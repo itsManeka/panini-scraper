@@ -1,6 +1,6 @@
 import http from 'http';
 import type { AddressInfo } from 'net';
-import { HttpClient } from '../../src/infrastructure/httpClient';
+import { HttpClient, HttpRequestError } from '../../src/infrastructure/httpClient';
 
 const PROXY_KEYS = ['HTTP_PROXY', 'http_proxy', 'HTTPS_PROXY', 'https_proxy', 'NO_PROXY', 'no_proxy'];
 
@@ -102,5 +102,20 @@ describe('HttpClient against a real local server (real axios)', () => {
 
         await expect(client.get(`${baseUrl}/missing`)).rejects.toThrow('HTTP request failed');
         expect(received).toHaveLength(1);
+    });
+
+    it('a real 404 response -> HttpRequestError with statusCode 404 and the unchanged message format', async () => {
+        respond = () => 404;
+        const client = new HttpClient({ retry: { baseDelayMs: 10 } });
+
+        const caught: unknown = await client.get(`${baseUrl}/missing`).then(
+            () => undefined,
+            (error: unknown) => error
+        );
+
+        expect(caught).toBeInstanceOf(HttpRequestError);
+        expect((caught as HttpRequestError).statusCode).toBe(404);
+        expect((caught as HttpRequestError).message).toContain('HTTP request failed: ');
+        expect((caught as HttpRequestError).message).toContain('(404)');
     });
 });

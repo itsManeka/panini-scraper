@@ -142,12 +142,12 @@ describe('PaniniScraperService le o JSON-LD uma vez por pagina', () => {
 		expect(parseCallsWith(parseSpy, 'hostil-bloco-0')).toBe(1);
 	});
 
-	// pre-venda: label decide a pre-venda e .product-info-main o estoque; 0 leituras prova que o service nao le
-	// o JSON-LD antecipadamente. em-estoque: so o extrator de pre-venda le o bloco, entao o caso so fixa 1 leitura e
-	// 1 warn (nao distingue memoizacao, que e o C2536).
+	// pre-venda: label decide a pre-venda e .product-info-main o estoque; so a imagem le o JSON-LD (leitor unico por
+	// pagina: ela le 1 vez). em-estoque: pre-venda e imagem leem o bloco; 1 leitura e 1 warn nos dois casos
+	// (a memoizacao entre extratores e o C2536).
 	it.each([
-		['panini-pre-venda.html', 'sem leitura antecipada no service', 0],
-		['panini-em-estoque.html', 'so o extrator de pre-venda le', 1]
+		['panini-pre-venda.html', 'so a imagem le', 1],
+		['panini-em-estoque.html', 'pre-venda e imagem leem', 1]
 	])(
 		'C2537 fixture %s com 11 blocos JSON-LD (acima do orcamento), %s: %i leitura(s) e o mesmo numero de warn jsonLd',
 		async (fixture, _motivo, expected) => {

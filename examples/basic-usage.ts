@@ -5,7 +5,7 @@
  * Run with: npx ts-node examples/basic-usage.ts
  */
 
-import { scrapePaniniProduct, InvalidUrlError, ProductNotFoundError } from '../src';
+import { scrapePaniniProduct, InvalidUrlError, ProductScrapingError } from '../src';
 
 async function basicExample() {
     console.log('🧩 Panini Scraper - Basic Usage Example\n');
@@ -49,10 +49,10 @@ async function basicExample() {
             console.error('Invalid URL provided:');
             console.error(`  URL: ${error.url}`);
             console.error('  Please provide a valid Panini Brasil product URL.');
-        } else if (error instanceof ProductNotFoundError) {
+        } else if (error instanceof ProductScrapingError && error.statusCode === 404) {
             console.error('Product not found:');
             console.error(`  URL: ${error.url}`);
-            console.error('  The product may no longer exist or the page structure changed.');
+            console.error('  The page does not exist (HTTP 404).');
         } else if (error instanceof Error) {
             console.error(`Unexpected error: ${error.message}`);
         } else {
