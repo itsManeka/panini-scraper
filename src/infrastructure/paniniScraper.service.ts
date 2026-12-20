@@ -12,7 +12,8 @@ import { HttpClient, HttpRequestError } from './httpClient';
 import { extractTitle } from './extractors/title.extractor';
 import { extractPrices } from './extractors/price.extractor';
 import { extractPreOrderStatus } from './extractors/preOrder.extractor';
-import { extractStockStatus } from './extractors/stock.extractor';
+import { extractStockSignal } from './extractors/stock.extractor';
+import { extractIsbn } from './extractors/isbn.extractor';
 import { createJsonLdProductsReader } from './extractors/jsonLdProduct';
 import { extractImageUrl } from './extractors/image.extractor';
 import { extractFormat } from './extractors/format.extractor';
@@ -51,7 +52,8 @@ export class PaniniScraperService implements ProductRepository {
 			const readProducts = createJsonLdProductsReader($, this.logger);
 			const readJsonLd = () => readProducts().map(product => product.availabilities);
 			const isPreOrder = extractPreOrderStatus($, this.logger, readJsonLd);
-			const inStock = extractStockStatus($, this.logger, readJsonLd);
+			const { inStock, determined: stockDetermined } = extractStockSignal($, this.logger, readJsonLd);
+			const isbn = extractIsbn(readProducts);
 			const imageUrl = extractImageUrl($, this.logger, readProducts);
 			const format = extractFormat($, this.logger);
 			const contributors = extractContributors($, this.logger);
@@ -67,7 +69,9 @@ export class PaniniScraperService implements ProductRepository {
 				url,
 				format,
 				contributors,
-				id
+				id,
+				stockDetermined,
+				isbn
 			);
 
 			return product.toJSON();

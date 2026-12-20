@@ -89,6 +89,35 @@ describe('PaniniScraperService com as capturas completas (imageUrl do JSON-LD)',
 		expect(warn).not.toHaveBeenCalled();
 	});
 
+	it('C3242 absolute-batman-01: isbn do JSON-LD = 9786525940205', async () => {
+		mockGet(fs.readFileSync(path.join(FIXTURES_DIR, 'absolute-batman-01.html'), 'utf8'));
+
+		const product = await new PaniniScraperService(undefined, spyLogger()).scrapeProduct(
+			'https://panini.com.br/absolute-batman-01'
+		);
+
+		expect(product.isbn).toBe('9786525940205');
+	});
+
+	it.each([
+		['panini-em-estoque.html', '9788542614732'],
+		['panini-esgotado.html', '9786525917016'],
+		['panini-pre-venda.html', '9786525912578'],
+		['panini-falso-positivo.html', '9786525951102'],
+		['panini-falso-positivo-2.html', '9786525935690'],
+		['brasileirao-2026-album-capa-dura.html', undefined],
+		['brasileirao-2026-kit-com-40-envelopes.html', undefined],
+		['turma-da-monica-jovem-63-box.html', undefined]
+	])('C3253 %s: isbn lido pelo service = %s', async (name, expected) => {
+		mockGet(fs.readFileSync(path.join(FIXTURES_DIR, name), 'utf8'));
+
+		const product = await new PaniniScraperService(undefined, spyLogger()).scrapeProduct(
+			`https://panini.com.br/${name.replace('.html', '')}`
+		);
+
+		expect(product.isbn).toBe(expected);
+	});
+
 	it('C3233 pagina com mais de 10 blocos ld+json: estoque, pre-venda e imagem leem a pagina 1 vez e avisam 1 vez', async () => {
 		const blocks = Array.from({ length: 12 }, (_, index) =>
 			JSON.stringify({

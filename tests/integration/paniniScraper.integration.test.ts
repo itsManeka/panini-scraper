@@ -62,7 +62,9 @@ describe('PaniniScraperService Integration', () => {
                 url: url,
                 format: 'Formato não especificado',
                 contributors: [],
-                id: 'a-vida-de-wolverine'
+                id: 'a-vida-de-wolverine',
+                // O HTML do mock so traz `.stock-status` solto: nenhum sinal reconhecido, entao inStock cai no default
+                stockDetermined: false
             });
 
             expect(mockHttpClient.get).toHaveBeenCalledWith(url);

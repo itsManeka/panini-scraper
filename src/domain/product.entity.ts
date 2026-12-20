@@ -35,6 +35,15 @@ export interface Product {
 
     /** The unique product identifier or SKU (Stock Keeping Unit) */
     id: string;
+
+    /**
+     * `false` when the page carried no stock signal (neither in the product block nor in the JSON-LD):
+     * `inStock` stays `true` (legacy contract) but was not confirmed. `true` = stock decided by a signal.
+     */
+    stockDetermined?: boolean;
+
+    /** ISBN-13 (digits only, valid check digit) read from the JSON-LD; absent when empty or invalid */
+    isbn?: string;
 }
 
 /**
@@ -77,7 +86,9 @@ export class ProductEntity implements Product {
         public readonly url: string,
         public readonly format: string,
         public readonly contributors: string[],
-        public readonly id: string
+        public readonly id: string,
+        public readonly stockDetermined?: boolean,
+        public readonly isbn?: string
     ) {
         this.validate();
     }
@@ -205,7 +216,9 @@ export class ProductEntity implements Product {
             url: this.url,
             format: this.format,
             contributors: this.contributors,
-            id: this.id
+            id: this.id,
+            stockDetermined: this.stockDetermined,
+            isbn: this.isbn
         };
     }
 }
