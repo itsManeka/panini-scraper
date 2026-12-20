@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [2.1.1] - 2026-12-20
+
+### Changed
+
+- CI and repository maintenance only; the published code is the same as 2.1.0. The publish workflow now runs the full CI before publishing.
+
 ## [2.1.0] - 2026-12-09
 
 ### Added
