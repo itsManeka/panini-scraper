@@ -182,7 +182,7 @@ Functions are kept concise and focused:
 private extractPriceFromText(text: string): number
 
 // URL validation reused
-private isValidUrl(url: string): boolean
+private validateUrl(url: string): void
 ```
 
 ### ✅ Error Handling

@@ -182,20 +182,20 @@ export class ProductNotFoundError extends ProductScrapingError {
  *
  * The destination is refused before any request is sent to it, and the refusal is not retried. A destination is
  * allowed when it is http(s), has no userinfo and no port other than the default one of its protocol, and its
- * host is in `HttpConfig.allowedRedirectHosts`. `statusCode` is always undefined.
+ * host is in `HttpConfig.allowedRedirectHosts`; a redirect from https to http is always refused. `statusCode` is always undefined.
  */
 export class RedirectNotAllowedError extends ProductScrapingError {
     /**
      * Creates a new RedirectNotAllowedError.
      *
      * @param url - The URL that was requested
-     * @param redirectTarget - Protocol, host and port of the refused destination, never its userinfo, path or query
+     * @param redirectTarget - Protocol, host and port of the refused destination (cut at 300 characters), never its userinfo, path or query
      */
     constructor(
         url: string,
         public readonly redirectTarget: string
     ) {
-        super(`Redirect to a host that is not allowed: ${redirectTarget}`, url);
+        super(`Redirect to a destination that is not allowed: ${redirectTarget}`, url);
         this.name = 'RedirectNotAllowedError';
     }
 }

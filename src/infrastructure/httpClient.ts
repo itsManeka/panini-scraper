@@ -31,8 +31,16 @@ const DEFAULT_REDIRECT_HOSTS: readonly string[] = ['panini.com.br', 'www.panini.
 
 /** Thrown inside `beforeRedirect`; Axios wraps it, and `get` turns it into a `RedirectNotAllowedError`. */
 class BlockedRedirect extends Error {
-    constructor(public readonly target: string) {
+    /** The remote server controls the destination, so its size is capped before it reaches messages and logs. */
+    private static readonly MAX_TARGET_LENGTH = 300;
+    public readonly target: string;
+
+    constructor(target: string) {
         super('Redirect blocked');
+        this.target =
+            target.length > BlockedRedirect.MAX_TARGET_LENGTH
+                ? `${target.slice(0, BlockedRedirect.MAX_TARGET_LENGTH)}...`
+                : target;
     }
 }
 
@@ -54,7 +62,7 @@ class BlockedRedirect extends Error {
  * decompressed stream (see the gzip test).
  *
  * Redirects are followed only to the hosts of `allowedRedirectHosts` (default: `panini.com.br` and `www.panini.com.br`).
- * Any other destination is refused before a request is sent to it, with a `RedirectNotAllowedError` and no retry. This
+ * Any other destination, or a redirect from https to http, is refused before a request is sent to it, with a `RedirectNotAllowedError` and no retry. This
  * also applies when the client is used directly with URLs of other hosts.
  *
  * The User-Agent rotates round-robin across a pool of browser User-Agents, one per attempt (retries
@@ -113,18 +121,19 @@ export class HttpClient {
     }
 
     /**
-     * Throws unless the redirect destination is allowed. Only `href` is trusted: behind a proxy, `hostname` and
+     * Throws unless the redirect destination is allowed. A redirect never leaves https for http. Only `href` is trusted: behind a proxy, `hostname` and
      * `host` of the redirect options are the proxy's, not the destination's.
      */
-    private assertRedirectAllowed(href: unknown): void {
+    private assertRedirectAllowed(href: unknown, from: string): void {
         let target: URL;
         try {
             target = new URL(String(href));
         } catch {
             throw new BlockedRedirect('<invalid URL>');
         }
+        const protocols = /^https:/i.test(from) ? ['https:'] : ['http:', 'https:'];
         const allowed =
-            (target.protocol === 'http:' || target.protocol === 'https:') &&
+            protocols.includes(target.protocol) &&
             target.username === '' &&
             target.password === '' &&
             target.port === '' &&
@@ -192,7 +201,7 @@ export class HttpClient {
         const axiosConfig: AxiosRequestConfig = {
             timeout: config?.timeout || 15000,
             maxContentLength: HttpClient.sanitizeMaxContentLength(config?.maxContentLength),
-            beforeRedirect: (redirect) => this.assertRedirectAllowed(redirect.href),
+            beforeRedirect: (redirect, _response, request) => this.assertRedirectAllowed(redirect.href, request.url),
             headers: {
                 'User-Agent': config?.userAgent || USER_AGENT_POOL[0],
                 'Accept': 'text/html,application/xhtml+xml,application/xml;q=0.9,image/avif,image/webp,image/apng,*/*;q=0.8',

@@ -8,7 +8,7 @@ const START = 'http://panini.com.br/a';
 const WWW = 'http://www.panini.com.br/b';
 const EVIL = 'http://evil.test/x';
 
-type Hook = (options: Record<string, unknown>) => void;
+type Hook = (options: Record<string, unknown>, from?: string) => void;
 
 describe('HttpClient redirect limit (real axios, local servers)', () => {
     const proxy = new LocalProxy();
@@ -64,13 +64,14 @@ describe('HttpClient redirect limit (real axios, local servers)', () => {
         const createSpy = jest.spyOn(axios, 'create');
         const client = new HttpClient(config, { sleep });
         const beforeRedirect = createSpy.mock.calls[0][0]?.beforeRedirect;
-        const hook: Hook = (options) => beforeRedirect?.(options, { headers: {}, statusCode: 302 }, { headers: {}, url: START, method: 'GET' });
+        const hook: Hook = (options, from = START) =>
+            beforeRedirect?.(options, { headers: {}, statusCode: 302 }, { headers: {}, url: from, method: 'GET' });
         return { client, hook, instance: createSpy.mock.results[0].value as AxiosInstance };
     }
 
-    function thrownBy(hook: Hook, options: Record<string, unknown>): unknown {
+    function thrownBy(hook: Hook, options: Record<string, unknown>, from?: string): unknown {
         try {
-            hook(options);
+            hook(options, from);
         } catch (error) {
             return error;
         }
@@ -283,6 +284,59 @@ describe('HttpClient redirect limit (real axios, local servers)', () => {
             expect((error as RedirectNotAllowedError).redirectTarget).toBe('<invalid URL>');
             expect((error as RedirectNotAllowedError).message).not.toContain('texto-do-href');
         });
+    });
+
+    describe('https to http', () => {
+        it('C3311 refuses to leave https, even for an allowed host', async () => {
+            const { client, hook, instance } = capture();
+            const refusal = thrownBy(hook, { href: WWW }, 'https://panini.com.br/a');
+            jest.spyOn(instance, 'get').mockRejectedValue(axiosErrorWithCause(refusal));
+
+            const error = await failure(client.get('https://panini.com.br/a'));
+
+            expect(error).toBeInstanceOf(RedirectNotAllowedError);
+            expect((error as RedirectNotAllowedError).redirectTarget).toBe('http://www.panini.com.br');
+            expect(sleep).not.toHaveBeenCalled();
+        });
+
+        it('C3314 on a real redirect the hook receives the URL of the current hop', async () => {
+            const last = 'http://panini.com.br/c';
+            proxy.routes = { [START]: { location: WWW }, [WWW]: { location: last } };
+            const origins: string[] = [];
+            const realCreate = axios.create.bind(axios);
+            jest.spyOn(axios, 'create').mockImplementation((config) =>
+                realCreate({
+                    ...config,
+                    beforeRedirect: (options, response, request) => {
+                        origins.push(request.url);
+                        config?.beforeRedirect?.(options, response, request);
+                    }
+                })
+            );
+
+            await build().get(START);
+
+            expect(origins).toEqual([START, WWW]);
+        });
+
+        it('C3312 accepts http to https, https to https and http to http', () => {
+            const { hook } = capture();
+
+            expect(() => hook({ href: 'https://panini.com.br/a' }, START)).not.toThrow();
+            expect(() => hook({ href: 'https://panini.com.br/a' }, 'https://www.panini.com.br/a')).not.toThrow();
+            expect(() => hook({ href: WWW }, START)).not.toThrow();
+        });
+    });
+
+    it.each([
+        ['host', `http://${'a'.repeat(9000)}/`],
+        ['protocol', `${'a'.repeat(9000)}://panini.com.br/`]
+    ])('C3313 caps the size of the destination reported for a very long %s', async (_label, location) => {
+        const error = await expectRefused(build(), location);
+
+        expect(error.redirectTarget).toHaveLength(303);
+        expect(error.redirectTarget.endsWith('...')).toBe(true);
+        expect(error.message.length).toBeLessThan(400);
     });
 
     describe('allowedRedirectHosts', () => {

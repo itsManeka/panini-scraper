@@ -449,7 +449,7 @@ Response bodies are capped at 5 MB by default (`maxContentLength`, also applied 
 
 ### Redirect limit
 
-Redirects are followed only to `panini.com.br` and `www.panini.com.br`. Any other destination is refused before a request is sent to it: the call fails with `RedirectNotAllowedError` and is not retried. A destination is also refused when it has a user or password, a port other than the default one of its protocol, or a protocol other than `http` and `https`. The limit is always on and also applies to the exported `HttpClient` used directly.
+Redirects are followed only to `panini.com.br` and `www.panini.com.br`. Any other destination is refused before a request is sent to it: the call fails with `RedirectNotAllowedError` and is not retried. A destination is also refused when it has a user or password, a port other than the default one of its protocol, or a protocol other than `http` and `https`, and when the redirect goes from `https` to `http`. The limit is always on and also applies to the exported `HttpClient` used directly.
 
 `allowedRedirectHosts` replaces the default list:
 
@@ -500,7 +500,7 @@ Jest enforces a minimum of 80% for statements, branches, functions and lines (`c
 | Error Type | Description | When Thrown |
 |------------|-------------|-------------|
 | `InvalidUrlError` | Invalid or malformed URL | The host is not exactly `panini.com.br` or `www.panini.com.br`, or the URL has a user or password or a port other than the default one |
-| `RedirectNotAllowedError` | Redirect to a destination that is not allowed (extends `ProductScrapingError`) | The page redirected outside `allowedRedirectHosts`; `redirectTarget` has only the protocol, host and port of the destination, and `statusCode` is `undefined` |
+| `RedirectNotAllowedError` | Redirect to a destination that is not allowed (extends `ProductScrapingError`) | The page redirected outside `allowedRedirectHosts`, or from `https` to `http`; `redirectTarget` has only the protocol, host and port of the destination, and `statusCode` is `undefined` |
 | `ProductNotFoundError` | Product not found (class kept for compatibility) | Not delivered by `scrapePaniniProduct`: a missing page arrives as `ProductScrapingError` with `statusCode` 404 |
 | `ProductScrapingError` | Any scraping failure | `statusCode` 404 = page does not exist; 403, 429 or 5xx = transient, retries exhausted; `undefined` = no HTTP response (network error or timeout), a refused redirect (`RedirectNotAllowedError`) or a 200 page without title or price |
 

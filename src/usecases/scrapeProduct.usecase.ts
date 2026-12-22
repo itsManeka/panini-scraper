@@ -42,6 +42,7 @@ export class ScrapeProductUseCase {
      * @param url - The product page URL to scrape
      * @returns A promise that resolves to the scraped product information
      * @throws {InvalidUrlError} When the URL is invalid, empty, or malformed
+     * @throws {RedirectNotAllowedError} When the page redirects to a destination that is not allowed
      * @throws {ProductScrapingError} When scraping fails; `statusCode` is the HTTP status (404 = page does not exist) and is undefined without an HTTP response or on a page without title or price
      * 
      * @example

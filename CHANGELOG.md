@@ -15,6 +15,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Changed
 
 - Redirects to a host other than `panini.com.br` and `www.panini.com.br` are now refused by default, without retry. This includes the exported `HttpClient` used directly with URLs of other hosts: pass `allowedRedirectHosts` to allow them.
+- A redirect from `https` to `http` is now refused, even to an allowed host.
 - A product URL with a user or password, a port other than the default one or a trailing dot in the host now throws `InvalidUrlError`.
 
 ### Security
