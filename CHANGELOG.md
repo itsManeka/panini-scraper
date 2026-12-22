@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [2.3.0] - 2026-12-22
+
 ### Added
 
 - `allowedRedirectHosts` (optional field of `HttpConfig`): the hosts a redirect may lead to. It replaces the default list (`panini.com.br` and `www.panini.com.br`); an empty list refuses every redirect and an invalid value falls back to the default.
