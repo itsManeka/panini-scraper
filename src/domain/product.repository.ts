@@ -57,6 +57,7 @@ export interface ProductRepository {
      * @param url - The full URL of the product page to scrape
      * @returns A promise that resolves to the scraped product information
      * @throws {InvalidUrlError} When the URL is invalid or not from the expected domain
+     * @throws {RedirectNotAllowedError} When the page redirects to a destination that is not allowed; nothing is requested from it
      * @throws {ProductScrapingError} When scraping fails; `statusCode` is the HTTP status (404 = page does not exist) and is undefined without an HTTP response or on a page without title or price
      */
     scrapeProduct(url: string): Promise<Product>;
@@ -107,6 +108,15 @@ export interface HttpConfig {
      * There is no `maxBodyLength` option: it limits the request body and the client only sends GET requests.
      */
     maxContentLength?: number;
+
+    /**
+     * Hosts a 30x redirect may lead to (default: `panini.com.br` and `www.panini.com.br`). The list replaces the
+     * default. Hosts are compared exactly, ignoring case: no wildcard, no implicit subdomain, and an item with a
+     * scheme, port or path never matches. An empty list refuses every redirect; a value that is not an array of
+     * non-empty strings falls back to the default; there is no way to turn the limit off.
+     * It does not change which input URLs are accepted.
+     */
+    allowedRedirectHosts?: string[];
 
     /**
      * Retry policy for transient failures (network errors, 5xx, 429 and 403 responses).
@@ -168,11 +178,35 @@ export class ProductNotFoundError extends ProductScrapingError {
 }
 
 /**
+ * Error thrown when the server answers with a redirect to a destination that is not allowed.
+ *
+ * The destination is refused before any request is sent to it, and the refusal is not retried. A destination is
+ * allowed when it is http(s), has no userinfo and no port other than the default one of its protocol, and its
+ * host is in `HttpConfig.allowedRedirectHosts`. `statusCode` is always undefined.
+ */
+export class RedirectNotAllowedError extends ProductScrapingError {
+    /**
+     * Creates a new RedirectNotAllowedError.
+     *
+     * @param url - The URL that was requested
+     * @param redirectTarget - Protocol, host and port of the refused destination, never its userinfo, path or query
+     */
+    constructor(
+        url: string,
+        public readonly redirectTarget: string
+    ) {
+        super(`Redirect to a host that is not allowed: ${redirectTarget}`, url);
+        this.name = 'RedirectNotAllowedError';
+    }
+}
+
+/**
  * Error thrown when an invalid URL is provided.
  * 
  * This occurs when:
  * - The URL format is malformed
- * - The URL is not from the expected domain (panini.com.br)
+ * - The host is not exactly panini.com.br or www.panini.com.br
+ * - The URL has userinfo or a port other than the default one of its protocol
  * - The URL is empty or null
  */
 export class InvalidUrlError extends ProductScrapingError {

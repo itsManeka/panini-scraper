@@ -7,6 +7,7 @@ export {
     ProductScrapingError,
     ProductNotFoundError,
     InvalidUrlError,
+    RedirectNotAllowedError,
     ScrapedProduct,
     FailedProduct,
     BatchScrapeResult
