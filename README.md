@@ -421,6 +421,9 @@ interface HttpConfig {
 
   /** Maximum response body size in bytes (default: 5242880, 5 MB); larger responses are rejected */
   maxContentLength?: number;
+
+  /** Hosts a redirect may lead to (default: panini.com.br and www.panini.com.br); replaces the default */
+  allowedRedirectHosts?: string[];
   
   /** Proxy configuration */
   proxy?: {
@@ -443,6 +446,18 @@ Without an explicit User-Agent, each request attempt sends a different browser U
 ### Response size limit
 
 Response bodies are capped at 5 MB by default (`maxContentLength`, also applied to the decompressed size of gzip responses). A larger response fails with `HTTP request failed` and is not retried. Invalid values (`NaN`, `Infinity`, zero, negative or non-numeric) fall back to the default; the cap cannot be disabled. JSON-LD blocks larger than 256 KB are skipped without being parsed.
+
+### Redirect limit
+
+Redirects are followed only to `panini.com.br` and `www.panini.com.br`. Any other destination is refused before a request is sent to it: the call fails with `RedirectNotAllowedError` and is not retried. A destination is also refused when it has a user or password, a port other than the default one of its protocol, or a protocol other than `http` and `https`. The limit is always on and also applies to the exported `HttpClient` used directly.
+
+`allowedRedirectHosts` replaces the default list:
+
+```typescript
+const scrape = createPaniniScraper({ allowedRedirectHosts: ['panini.com.br'] });
+```
+
+Hosts are compared exactly, ignoring case: there is no wildcard, a subdomain has to be listed, and an item with a scheme, port or path never matches. An empty list refuses every redirect. A value that is not an array of non-empty strings falls back to the default. The option does not change which product URLs are accepted.
 
 ### Field sanitization, product id validation and logger
 
@@ -484,9 +499,10 @@ Jest enforces a minimum of 80% for statements, branches, functions and lines (`c
 
 | Error Type | Description | When Thrown |
 |------------|-------------|-------------|
-| `InvalidUrlError` | Invalid or malformed URL | URL is not from panini.com.br domain |
+| `InvalidUrlError` | Invalid or malformed URL | The host is not exactly `panini.com.br` or `www.panini.com.br`, or the URL has a user or password or a port other than the default one |
+| `RedirectNotAllowedError` | Redirect to a destination that is not allowed (extends `ProductScrapingError`) | The page redirected outside `allowedRedirectHosts`; `redirectTarget` has only the protocol, host and port of the destination, and `statusCode` is `undefined` |
 | `ProductNotFoundError` | Product not found (class kept for compatibility) | Not delivered by `scrapePaniniProduct`: a missing page arrives as `ProductScrapingError` with `statusCode` 404 |
-| `ProductScrapingError` | Any scraping failure | `statusCode` 404 = page does not exist; 403, 429 or 5xx = transient, retries exhausted; `undefined` = no HTTP response (network error or timeout) or a 200 page without title or price |
+| `ProductScrapingError` | Any scraping failure | `statusCode` 404 = page does not exist; 403, 429 or 5xx = transient, retries exhausted; `undefined` = no HTTP response (network error or timeout), a refused redirect (`RedirectNotAllowedError`) or a 200 page without title or price |
 
 ## 📈 Performance
 
@@ -609,7 +625,8 @@ Scrapes a single product from Panini Brasil.
 
 **Throws:**
 - `InvalidUrlError`: Invalid URL
-- `ProductScrapingError`: Any scraping failure; `statusCode` 404 = page does not exist, 403/429/5xx = transient (retries exhausted), `undefined` = no HTTP response or a 200 page without title or price
+- `RedirectNotAllowedError`: Redirect to a destination that is not allowed; extends `ProductScrapingError`
+- `ProductScrapingError`: Any scraping failure; `statusCode` 404 = page does not exist, 403/429/5xx = transient (retries exhausted), `undefined` = no HTTP response, a refused redirect or a 200 page without title or price
 
 ---
 
