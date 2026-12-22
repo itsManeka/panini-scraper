@@ -19,8 +19,8 @@
         "test:coverage": "jest --coverage --maxWorkers=3",
         "test:ci": "jest --coverage --ci --watchAll=false --maxWorkers=3",
         "test:scripts": "node --test \"scripts/**/*.test.mjs\"",
-        "lint": "eslint \"src/**/*.ts\"",
-        "lint:fix": "eslint \"src/**/*.ts\" --fix",
+        "lint": "eslint src/ tests/",
+        "lint:fix": "eslint src/ tests/ --fix",
         "clean": "rimraf dist",
         "prebuild": "npm run clean",
         "prepare": "husky && npm run build",
@@ -53,6 +53,9 @@
     "homepage": "https://github.com/itsManeka/panini-scraper#readme",
     "lint-staged": {
         "src/**/*.ts": [
+            "eslint --fix"
+        ],
+        "tests/**/*.ts": [
             "eslint --fix"
         ]
     },
