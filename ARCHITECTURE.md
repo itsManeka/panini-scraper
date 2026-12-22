@@ -56,7 +56,7 @@ This project follows **Clean Architecture** principles, ensuring separation of c
 - `ProductEntity` class: Business entity with validation and computed properties
 - `ProductRepository` interface: Data access contract
 - `HttpConfig` interface: Configuration contract
-- Custom error types: `ProductScrapingError`, `ProductNotFoundError`, `InvalidUrlError`
+- Custom error types: `ProductScrapingError`, `ProductNotFoundError`, `InvalidUrlError`, `RedirectNotAllowedError`
 
 **Principles Applied**:
 - ✅ **Single Responsibility**: Each entity has one clear purpose
@@ -182,7 +182,7 @@ Functions are kept concise and focused:
 private extractPriceFromText(text: string): number
 
 // URL validation reused
-private isValidUrl(url: string): boolean
+private validateUrl(url: string): void
 ```
 
 ### ✅ Error Handling
@@ -190,7 +190,7 @@ private isValidUrl(url: string): boolean
 ```typescript
 // Specific error types for different scenarios
 throw new InvalidUrlError(url);
-// ProductNotFoundError is not delivered: the service wraps every failure in ProductScrapingError (statusCode 404 = page missing)
+// ProductNotFoundError is not delivered: the service wraps every failure in ProductScrapingError (statusCode 404 = page missing), except RedirectNotAllowedError, which extends it
 throw new ProductScrapingError(message, url);
 
 // Errors handled at appropriate layers

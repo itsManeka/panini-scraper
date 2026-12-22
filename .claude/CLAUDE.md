@@ -52,7 +52,7 @@ npm run lint          # ESLint 9 (flat config)
 
 ## Convencoes
 
-- Node.js 22+ (`.nvmrc`); ESLint 9 com `eslint.config.mjs` (nao usar `.eslintrc*`)
+- Node.js 22+ (`.nvmrc`); desenvolver neste repo pede 22.12+ (`require` de dependencia so ESM); ESLint 9 com `eslint.config.mjs` (nao usar `.eslintrc*`)
 - TypeScript strict, Clean Architecture, SOLID
 - Testes unitarios + integracao
 - Cobertura minima de 80% (threshold em `jest.config.ts`)

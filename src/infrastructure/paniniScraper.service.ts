@@ -4,7 +4,8 @@ import {
 	ProductRepository,
 	HttpConfig,
 	ProductScrapingError,
-	InvalidUrlError
+	InvalidUrlError,
+	RedirectNotAllowedError
 } from '../domain/product.repository';
 import { Logger } from '../domain/logger';
 import { consoleLogger } from './logger';
@@ -19,6 +20,9 @@ import { extractImageUrl } from './extractors/image.extractor';
 import { extractFormat } from './extractors/format.extractor';
 import { extractContributors } from './extractors/contributors.extractor';
 import { extractProductId } from './extractors/productId.extractor';
+
+/** Hosts accepted in the URL of a product page. */
+const PANINI_HOSTS: readonly string[] = ['panini.com.br', 'www.panini.com.br'];
 
 /**
  * Panini website scraper service that implements the ProductRepository interface
@@ -76,6 +80,9 @@ export class PaniniScraperService implements ProductRepository {
 
 			return product.toJSON();
 		} catch (error: unknown) {
+			if (error instanceof RedirectNotAllowedError) {
+				throw error;
+			}
 			const errorMessage = error instanceof Error ? error.message : 'Unknown error occurred';
 			const statusCode = error instanceof HttpRequestError ? error.statusCode : undefined;
 			throw new ProductScrapingError(`Failed to scrape product: ${errorMessage}`, url, statusCode);
@@ -83,7 +90,8 @@ export class PaniniScraperService implements ProductRepository {
 	}
 
 	/**
-	 * Validates if the URL is a valid Panini product URL
+	 * Validates if the URL is a valid Panini product URL: the regex requires the literal prefix and the parsed URL
+	 * closes the host (the prefix alone accepts `panini.com.br.evil.com` and `panini.com.br@evil.com`)
 	 */
 	private validateUrl(url: string): void {
 		if (!url || typeof url !== 'string') {
@@ -91,9 +99,27 @@ export class PaniniScraperService implements ProductRepository {
 		}
 
 		const urlRegex = /^https?:\/\/(www\.)?panini\.com\.br/;
-		if (!urlRegex.test(url)) {
+		if (!urlRegex.test(url) || !this.hasPaniniHost(url)) {
 			throw new InvalidUrlError(url);
 		}
+	}
+
+	/**
+	 * True when the parsed URL has exactly a Panini host, without userinfo or a non-default port
+	 */
+	private hasPaniniHost(url: string): boolean {
+		let parsed: URL;
+		try {
+			parsed = new URL(url);
+		} catch {
+			return false;
+		}
+		return (
+			PANINI_HOSTS.includes(parsed.hostname) &&
+			parsed.port === '' &&
+			parsed.username === '' &&
+			parsed.password === ''
+		);
 	}
 
 	/**

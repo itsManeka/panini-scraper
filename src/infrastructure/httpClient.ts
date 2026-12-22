@@ -1,5 +1,5 @@
 import axios, { AxiosInstance, AxiosRequestConfig, AxiosResponse } from 'axios';
-import { HttpConfig } from '../domain/product.repository';
+import { HttpConfig, RedirectNotAllowedError } from '../domain/product.repository';
 
 /** Browser User-Agent pool rotated round-robin; the first entry is the default (Chrome 140: Windows Chrome 120-131 gets 403 from the Panini WAF). */
 const USER_AGENT_POOL: readonly string[] = [
@@ -26,6 +26,24 @@ export class HttpRequestError extends Error {
     }
 }
 
+/** Hosts a redirect may lead to by default: the two the Panini site uses (www and http answer 301 to the other). */
+const DEFAULT_REDIRECT_HOSTS: readonly string[] = ['panini.com.br', 'www.panini.com.br'];
+
+/** Thrown inside `beforeRedirect`; Axios wraps it, and `get` turns it into a `RedirectNotAllowedError`. */
+class BlockedRedirect extends Error {
+    /** The remote server controls the destination, so its size is capped before it reaches messages and logs. */
+    private static readonly MAX_TARGET_LENGTH = 300;
+    public readonly target: string;
+
+    constructor(target: string) {
+        super('Redirect blocked');
+        this.target =
+            target.length > BlockedRedirect.MAX_TARGET_LENGTH
+                ? `${target.slice(0, BlockedRedirect.MAX_TARGET_LENGTH)}...`
+                : target;
+    }
+}
+
 /**
  * HTTP client wrapper that provides a configurable interface for making HTTP requests.
  * 
@@ -42,6 +60,10 @@ export class HttpRequestError extends Error {
  * A response over the cap fails at once with `HTTP request failed` and is never retried. `maxBodyLength` is not set:
  * it limits the request body and this client only sends GET requests. The cap is measured by Axios on the
  * decompressed stream (see the gzip test).
+ *
+ * Redirects are followed only to the hosts of `allowedRedirectHosts` (default: `panini.com.br` and `www.panini.com.br`).
+ * Any other destination, or a redirect from https to http, is refused before a request is sent to it, with a `RedirectNotAllowedError` and no retry. This
+ * also applies when the client is used directly with URLs of other hosts.
  *
  * The User-Agent rotates round-robin across a pool of browser User-Agents, one per attempt (retries
  * included), starting at Chrome 140. An explicit `userAgent`, or a `User-Agent` entry in `headers`
@@ -77,6 +99,10 @@ export class HttpClient {
     /** True while no explicit User-Agent was given: each attempt takes the next pool entry. */
     private rotateUserAgent: boolean;
     private uaIndex = 0;
+    /** Lower-case hosts a redirect may lead to; read on every redirect, so `updateConfig` can replace it. */
+    private redirectHosts: ReadonlySet<string>;
+    /** How deep `get` looks for a refused redirect in the `cause` chain of an error. */
+    private static readonly MAX_CAUSE_DEPTH = 5;
     private static readonly MAX_RETRIES_CEILING = 10;
     /** Default response size cap: 5 MB, about 17x the real product page (~290 KB). */
     private static readonly DEFAULT_MAX_CONTENT_LENGTH = 5 * 1024 * 1024;
@@ -86,6 +112,50 @@ export class HttpClient {
         return typeof value === 'number' && Number.isFinite(value) && value > 0
             ? value
             : HttpClient.DEFAULT_MAX_CONTENT_LENGTH;
+    }
+
+    /** Anything but an array of non-empty strings falls back to the default; an empty array is valid and refuses all. */
+    private static sanitizeRedirectHosts(value: unknown): ReadonlySet<string> {
+        const valid = Array.isArray(value) && value.every((host) => typeof host === 'string' && host !== '');
+        return new Set((valid ? (value as string[]) : DEFAULT_REDIRECT_HOSTS).map((host) => host.toLowerCase()));
+    }
+
+    /**
+     * Throws unless the redirect destination is allowed. A redirect never leaves https for http. Only `href` is trusted: behind a proxy, `hostname` and
+     * `host` of the redirect options are the proxy's, not the destination's.
+     */
+    private assertRedirectAllowed(href: unknown, from: string): void {
+        let target: URL;
+        try {
+            target = new URL(String(href));
+        } catch {
+            throw new BlockedRedirect('<invalid URL>');
+        }
+        const protocols = /^https:/i.test(from) ? ['https:'] : ['http:', 'https:'];
+        const allowed =
+            protocols.includes(target.protocol) &&
+            target.username === '' &&
+            target.password === '' &&
+            target.port === '' &&
+            this.redirectHosts.has(target.hostname);
+        if (!allowed) {
+            throw new BlockedRedirect(`${target.protocol}//${target.host}`);
+        }
+    }
+
+    /** The refused redirect inside an error, at any level of its `cause` chain up to `MAX_CAUSE_DEPTH`. */
+    private static findBlockedRedirect(error: unknown): BlockedRedirect | undefined {
+        let current = error;
+        for (let depth = 0; depth <= HttpClient.MAX_CAUSE_DEPTH; depth++) {
+            if (current instanceof BlockedRedirect) {
+                return current;
+            }
+            if (typeof current !== 'object' || current === null) {
+                return undefined;
+            }
+            current = (current as { cause?: unknown }).cause;
+        }
+        return undefined;
     }
 
     /** True for the error Axios throws when the response body exceeds `maxContentLength` (it carries no `response`). */
@@ -123,12 +193,15 @@ export class HttpClient {
         this.maxDelayMs = HttpClient.sanitizeDelay(config?.retry?.maxDelayMs, 8000);
         this.sleep = options?.sleep ?? ((ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms)));
 
+        this.redirectHosts = HttpClient.sanitizeRedirectHosts(config?.allowedRedirectHosts);
+
         const headerUa = HttpClient.findUserAgentKey(config?.headers);
         this.rotateUserAgent = !config?.userAgent && headerUa === undefined;
 
         const axiosConfig: AxiosRequestConfig = {
             timeout: config?.timeout || 15000,
             maxContentLength: HttpClient.sanitizeMaxContentLength(config?.maxContentLength),
+            beforeRedirect: (redirect, _response, request) => this.assertRedirectAllowed(redirect.href, request.url),
             headers: {
                 'User-Agent': config?.userAgent || USER_AGENT_POOL[0],
                 'Accept': 'text/html,application/xhtml+xml,application/xml;q=0.9,image/avif,image/webp,image/apng,*/*;q=0.8',
@@ -175,6 +248,7 @@ export class HttpClient {
      * 
      * @param url - The full URL to fetch
      * @returns A promise that resolves to the Axios response containing the HTML string
+     * @throws {RedirectNotAllowedError} When the server redirects to a destination that is not allowed
      * @throws {Error} When the HTTP request fails, with details about the failure reason and status code
      * 
      * @example
@@ -193,6 +267,10 @@ export class HttpClient {
             try {
                 return await this.client.get<string>(url);
             } catch (error: unknown) {
+                const blocked = HttpClient.findBlockedRedirect(error);
+                if (blocked) {
+                    throw new RedirectNotAllowedError(url, blocked.target);
+                }
                 if (!axios.isAxiosError(error)) {
                     throw error;
                 }
@@ -262,6 +340,10 @@ export class HttpClient {
 
         if (config.maxContentLength !== undefined) {
             this.client.defaults.maxContentLength = HttpClient.sanitizeMaxContentLength(config.maxContentLength);
+        }
+
+        if (config.allowedRedirectHosts !== undefined) {
+            this.redirectHosts = HttpClient.sanitizeRedirectHosts(config.allowedRedirectHosts);
         }
 
         if (config.headers) {
