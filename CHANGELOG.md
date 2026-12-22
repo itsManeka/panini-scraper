@@ -7,6 +7,24 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [2.3.0] - 2026-12-22
+
+### Added
+
+- `allowedRedirectHosts` (optional field of `HttpConfig`): the hosts a redirect may lead to. It replaces the default list (`panini.com.br` and `www.panini.com.br`); an empty list refuses every redirect and an invalid value falls back to the default.
+- `RedirectNotAllowedError`, a `ProductScrapingError` thrown when a redirect is refused. `redirectTarget` carries only the protocol, host and port of the destination, and `statusCode` is `undefined`.
+
+### Changed
+
+- Redirects to a host other than `panini.com.br` and `www.panini.com.br` are now refused by default, without retry. This includes the exported `HttpClient` used directly with URLs of other hosts: pass `allowedRedirectHosts` to allow them.
+- A redirect from `https` to `http` is now refused, even to an allowed host.
+- A product URL with a user or password, a port other than the default one or a trailing dot in the host now throws `InvalidUrlError`.
+
+### Security
+
+- A redirect can no longer take the scraper to an external or internal host: the destination is checked before any request is sent to it.
+- A product URL whose host only starts with the Panini one (`panini.com.br.evil.com`, `panini.com.br@evil.com`) was accepted and is now refused with `InvalidUrlError`.
+
 ## [2.2.0] - 2026-12-20
 
 ### Added

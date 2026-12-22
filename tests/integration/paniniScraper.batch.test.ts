@@ -1,7 +1,6 @@
 import { scrapePaniniProducts } from '../../src/index';
-import { PaniniScraperService } from '../../src/infrastructure/paniniScraper.service';
 import { HttpClient } from '../../src/infrastructure/httpClient';
-import { InvalidUrlError, ProductNotFoundError, ProductScrapingError } from '../../src/domain';
+import { InvalidUrlError, ProductScrapingError } from '../../src/domain';
 
 // Mock the actual HTTP calls
 jest.mock('../../src/infrastructure/httpClient');

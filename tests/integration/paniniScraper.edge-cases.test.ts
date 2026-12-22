@@ -1,7 +1,7 @@
 import type { AxiosResponse } from 'axios';
 import { PaniniScraperService } from '../../src/infrastructure/paniniScraper.service';
 import { HttpClient, HttpRequestError } from '../../src/infrastructure/httpClient';
-import { ProductNotFoundError, InvalidUrlError, ProductScrapingError } from '../../src/domain/product.repository';
+import { InvalidUrlError, ProductScrapingError } from '../../src/domain/product.repository';
 
 // Mock the actual HTTP calls (HttpRequestError stays real: the service checks it with instanceof)
 jest.mock('../../src/infrastructure/httpClient', () => ({

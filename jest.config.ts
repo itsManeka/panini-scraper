@@ -56,8 +56,12 @@ const config: Config = {
 
     // Transform configuration
     transform: {
-        '^.+\\.ts$': 'ts-jest'
+        '^.+\\.ts$': 'ts-jest',
+        // parse5 8 and entities 9 (see "overrides" in package.json) ship ESM only.
+        // Jest does not convert "/" to the Windows separator in these keys, hence [\\/].
+        'node_modules[\\\\/](parse5|entities)[\\\\/].+\\.js$': ['ts-jest', { tsconfig: { allowJs: true } }]
     },
+    transformIgnorePatterns: ['/node_modules/(?!(parse5|entities)/)'],
 
     // Module file extensions
     moduleFileExtensions: ['ts', 'js', 'json'],
