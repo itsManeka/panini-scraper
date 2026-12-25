@@ -57,11 +57,18 @@ const config: Config = {
     // Transform configuration
     transform: {
         '^.+\\.ts$': 'ts-jest',
-        // parse5 8 and entities 9 (see "overrides" in package.json) ship ESM only.
-        // Jest does not convert "/" to the Windows separator in these keys, hence [\\/].
-        'node_modules[\\\\/](parse5|entities)[\\\\/].+\\.js$': ['ts-jest', { tsconfig: { allowJs: true } }]
+        // ESM-only packages reached through cheerio (parse5 8, entities 9, css-what 8, domutils-fixed 4 and
+        // its domhandler/dom-serializer/domelementtype deps; see "overrides" in package.json). domutils itself
+        // is the local vendor shim (CJS, not under node_modules). Jest does not convert "/" to the Windows
+        // separator in these keys, hence [\\/].
+        'node_modules[\\\\/](parse5|entities|css-what|domutils|domutils-fixed|domhandler|dom-serializer|domelementtype)[\\\\/].+\\.js$': [
+            'ts-jest',
+            { tsconfig: { allowJs: true } }
+        ]
     },
-    transformIgnorePatterns: ['/node_modules/(?!(parse5|entities)/)'],
+    transformIgnorePatterns: [
+        '/node_modules/(?!(parse5|entities|css-what|domutils|domutils-fixed|domhandler|dom-serializer|domelementtype)/)'
+    ],
 
     // Module file extensions
     moduleFileExtensions: ['ts', 'js', 'json'],
